@@ -46,6 +46,10 @@ npm run test:e2e
 
 ## Backups and recovery
 
+Open the hamburger menu beside the wordmark for backups, recovery and printing.
+The page shortcut at the right opens **Page setup**, with a paper preview and
+automatically saved settings. Dialogs support Escape and keyboard focus return.
+
 Use **Export backup** to download the current editor contents, including unsaved
 changes. **Import backup** validates the file before asking to replace the document;
 the previous saved version remains in **Recovery**. Backups contain embedded images;
@@ -77,3 +81,14 @@ Choose paper, orientation and margins, then **Print / PDF**. In the browser dial
 enable **Background graphics**, disable headers/footers, use 100% scale and the
 document's paper size. Printing preserves the dark background, text colors and
 highlights. Browser/printer settings can override CSS page size and backgrounds.
+
+## Deployed updates
+
+Online navigation checks the network for the latest page. Refresh to load a new
+deployment without clearing browser storage. New service workers activate without
+reloading an open editor and prepare matching offline HTML alongside cached assets.
+The update mechanism never clears document databases. An older installed worker
+may need an additional refresh after this first update finishes installing.
+
+`npm run build && node scripts/test-deployment.mjs` checks changed deployment assets,
+refresh, offline fallback and document preservation against a real build.

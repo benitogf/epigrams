@@ -8,11 +8,21 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'prompt',
+      injectRegister: false,
       filename: 'service.worker.js',
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,jpg,gif,svg,eot,ttf,woff,woff2}'],
-        navigateFallback: 'index.html',
+        globIgnores: ['**/index.html'],
+        navigateFallback: null,
+        skipWaiting: true,
+        clientsClaim: true,
+        importScripts: ['./update-shell.js'],
         runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: { cacheName: 'epigrams-pages' },
+          },
           {
             urlPattern: /^https:\/\/benitogf\.github\.io\/epigrams\/.*/i,
             handler: 'NetworkFirst',
