@@ -3,7 +3,6 @@ import wh from './index'
 
 describe('Warehouse service', function () {
   const testHubKey = 'testHub'
-  const testKeyword = 'testKeyword1'
 
   it('should have hub methods', () => {
     expect(wh.hub.create).toBeInstanceOf(Function)

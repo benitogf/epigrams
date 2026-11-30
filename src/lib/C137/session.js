@@ -66,9 +66,12 @@ const session = {
   },
 
   handle (e) {
-    let aux = this.que[e.data.id]
+    const task = this.que[e.data.id]
+    if (!task) return
     delete this.que[e.data.id]
-    return aux(e.data.result)
+    clearTimeout(task.timer)
+    if (e.data.error) return task.reject(new Error(e.data.error))
+    return task.resolve(e.data.result)
   },
 
   execute (action, data, password) {
@@ -76,19 +79,24 @@ const session = {
       window.sessionWorker.onmessage = this.handle.bind(this)
     }
     let now = Date.now() + action + Math.random()
-    let task = new Promise((resolve, reject) => {
-      setTimeout(reject, 20000)
-      this.que[now] = resolve
-    })
     let msg = session.compress({
       action,
       password,
       now,
       data
     })
-    window.sessionWorker.postMessage(msg)
-
-    return task
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        delete this.que[now]
+        reject(new Error('Reading the previous document timed out. Your stored data has not been changed.'))
+      }, 20000)
+      this.que[now] = { resolve, reject, timer }
+      try { window.sessionWorker.postMessage(msg) } catch (error) {
+        clearTimeout(timer)
+        delete this.que[now]
+        reject(error)
+      }
+    })
   }
 }
 

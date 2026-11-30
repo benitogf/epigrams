@@ -11,7 +11,7 @@ const session = {
       let result = cipher.update(txt, 'utf8', 'base64')
       result += cipher.final('base64')
       return result
-    } catch (e) {
+    } catch {
       return false
     }
   },
@@ -21,7 +21,7 @@ const session = {
       let decipher = aes.createDecipher('aes-256-cbc', pwd)
       let result = decipher.update(enc, 'base64', 'utf8') + decipher.final('utf8')
       return result
-    } catch (e) {
+    } catch {
       return false
     }
   },
@@ -58,7 +58,8 @@ self.onmessage = function (e) {
   try {
     workerResult = session[args.action](args.data, args.password)
   } catch (err) {
-    throw err
+    postMessage({ error: err.message || 'Unable to decode stored data.', id: args.now })
+    return
   }
 
   postMessage({ result: workerResult, id: args.now })

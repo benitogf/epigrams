@@ -1,168 +1,56 @@
-html {
-  height: 100%;
+:root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e0e0e0; background: #101112; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select { font: inherit; color: inherit; background: #303236; border: 1px solid #565960; border-radius: 5px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: #41454c; }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline-offset: 3px; }
+.document-controls { padding: 12px max(16px, calc((100% - 1120px) / 2)); background: #202225; border-bottom: 1px solid #393b40; }
+.document-actions, .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.document-actions strong { margin-right: 12px; letter-spacing: .04em; }
+.page-controls { margin-top: 12px; font-size: 13px; }
+.page-controls label { display: flex; align-items: center; gap: 6px; }
+.page-controls small { color: #bbc0ca; }
+.save-status { margin-left: auto; font-size: 13px; }
+.error-message { margin-top: 12px; padding: 12px; background: #452323; border: 1px solid #cd8181; }
+.error-message button { margin: 8px; }
+.editor-host { padding: 0 16px 40px; }
+.editor-host .ql-toolbar { position: sticky; top: 0; z-index: 4; margin: 0 -16px 24px; text-align: center; background: #252525; border: 0; border-bottom: 1px solid #444; }
+.editor-host .ql-container { width: min(100%, var(--page-width)); min-height: var(--page-height); height: auto; margin: 0 auto; border: 1px solid #404247; background: #1a1a1a; box-shadow: 0 8px 32px #0005; }
+.editor-host .ql-editor { min-height: var(--page-height); height: auto; overflow: visible; padding: var(--page-margin); font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; color: #e0e0e0; background: #1a1a1a; }
+.ql-editor img { max-width: 100%; height: auto; }
+.ql-editor a { color: #8dbaff; }
+.ql-editor.ql-blank::before { left: var(--page-margin); color: #aaa; }
+.ql-snow .ql-stroke { stroke: #e0e0e0; }
+.ql-snow .ql-fill { fill: #e0e0e0; }
+.ql-snow .ql-picker { color: #e0e0e0; }
+.ql-snow .ql-picker-options, .ql-snow .ql-tooltip { background: #252525; color: #e0e0e0; }
+.recovery-panel { max-width: 1120px; margin: 20px auto; padding: 16px; border: 1px solid #565960; background: #202225; }
+.recovery-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.recovery-panel h2 { margin: 0; }
+.recovery-panel ul { padding: 0; list-style: none; }
+.recovery-panel li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid #444; }
+.recovery-panel li span { flex: 1; }
+@media (max-width: 600px) {
+  .editor-host { padding: 0 8px 16px; }
+  .editor-host .ql-toolbar { margin: 0 -8px 12px; }
+  .editor-host .ql-editor { padding: 24px 16px; font-size: 16px; }
+  .editor-host .ql-container, .editor-host .ql-editor { min-height: 65vh; }
+  .save-status { margin-left: 0; }
+  .recovery-panel { margin: 12px 8px; }
 }
-
-body {
-  margin: 0;
-  height: 100%;
-  min-height: 100%;
-  overflow-y: hidden;
-  background-color: #1a1a1a;
-}
-
-#root {
-  height: 100%;
-}
-
-.slide-fade-enter {
-  transform: translateX(15px);
-  opacity: 0;
-}
-
-.slide-fade-enter-active {
-  transform: translateX(0);
-  opacity: 1;
-  transition: all 0.5s ease;
-}
-
 @media print {
-  p {
-    orphans: 4;
+  :root, body { background: #1a1a1a; color: #e0e0e0; }
+  * { print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important; }
+  .document-controls, .ql-toolbar, .recovery-panel, .ql-tooltip { display: none !important; }
+  .editor-host { padding: 0; }
+  .editor-host .ql-container, .editor-host .ql-editor {
+    width: 100%; min-height: 0; height: auto; margin: 0; padding: 0;
+    border: 0; box-shadow: none; overflow: visible; background: #1a1a1a; color: #e0e0e0;
   }
-  ol, ul {
-    break-inside: avoid;
-  }
-  .ql-toolbar, .ql-toolbar * {
-    display: none !important;
-  }
-  .ql-container, .ql-editor {
-    padding: 0 !important;
-    margin: 0 !important;
-    height: auto !important;
-    overflow: hidden !important;
-    zoom: 0.99;
-    background-color: white !important;
-    color: black !important;
-  }
-}
-
-.vue-quill {
-  height: auto;
-  min-height: 100%;
-  padding: 0;
-  height: inherit;
-}
-
-.vue-quill .ql-toolbar {
-  position: fixed;
-  z-index: 4;
-  width: 100%;
-  border: none !important;
-  background-color: #252525;
-}
-
-.vue-quill .ql-toolbar .ql-stroke {
-  stroke: #e0e0e0;
-}
-
-.vue-quill .ql-toolbar .ql-fill {
-  fill: #e0e0e0;
-}
-
-.vue-quill .ql-toolbar .ql-picker-label {
-  color: #e0e0e0;
-}
-
-.vue-quill .ql-toolbar button:hover .ql-stroke,
-.vue-quill .ql-toolbar .ql-picker-label:hover .ql-stroke {
-  stroke: #888;
-}
-
-.vue-quill .ql-toolbar button:hover .ql-fill,
-.vue-quill .ql-toolbar .ql-picker-label:hover .ql-fill {
-  fill: #888;
-}
-
-.vue-quill .ql-toolbar button.ql-active .ql-stroke {
-  stroke: #888;
-}
-
-.vue-quill .ql-toolbar button.ql-active .ql-fill {
-  fill: #888;
-}
-
-.vue-quill .ql-toolbar .ql-picker-options {
-  background-color: #252525;
-  border: 1px solid #333;
-}
-
-.vue-quill .ql-toolbar .ql-picker-item {
-  color: #e0e0e0;
-}
-
-.vue-quill .ql-toolbar .ql-picker-item:hover {
-  color: #fff;
-  background-color: #333;
-}
-
-.vue-quill .ql-toolbar .ql-picker-item.ql-selected {
-  color: #fff;
-}
-
-.vue-quill .ql-container {
-  border: none !important;
-  padding-top: 41px;
-  background-color: #1a1a1a;
-}
-
-.vue-quill .ql-toolbar {
-  border: none;
-  box-shadow: 0px 2px 4px rgba(0, 0, 0, 0.3);
-}
-
-.vue-quill .ql-editor {
-  font-size: 18px;
-  overflow-y: scroll;
-  padding: 12px 15px 70px 15px;
-  color: #e0e0e0;
-  background-color: #1a1a1a;
-}
-
-.vue-quill .ql-editor::-webkit-scrollbar-track {
-  background-color: #1a1a1a;
-}
-
-.vue-quill .ql-editor::-webkit-scrollbar {
-  width: 10px;
-  background-color: #1a1a1a;
-}
-
-.vue-quill .ql-editor::-webkit-scrollbar-thumb {
-  background-color: #333;
-}
-
-.vue-quill .ql-editor.ql-blank::before {
-  color: #666;
-  font-style: italic;
-}
-
-.status {
-  padding-top: 5px;
-  position: fixed;
-  top: 0;
-  width: 60px;
-  height: 35px;
-  color: transparent;
-  background-color: transparent;
-  margin: 0;
-  right: 0;
-  text-align: center;
-  z-index: 999;
-  font-size: 14px;
-  line-height: 30px;
-}
-
-.status.active {
-  background-color: #252525;
-  color: #aaa;
+  .editor-host .ql-editor { font-size: 18px; }
+  .ql-editor p { orphans: 3; widows: 3; }
+  .ql-editor img { max-height: calc(var(--page-height) - 2 * var(--page-margin)); object-fit: contain; break-inside: avoid; }
+  .ql-editor h1, .ql-editor h2, .ql-editor h3 { break-after: avoid; }
 }

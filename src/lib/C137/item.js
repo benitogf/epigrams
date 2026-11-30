@@ -59,17 +59,13 @@ const item = {
       }
       item.id = await this.session.hash(item.label)
       var keys = ['item', selectedHub.id, item.id]
-      try {
-        await this.exist(oldKeys)
-        await this.free(keys)
-        await this.del(oldKeys)
-        var now = Date.now() / 1000
-        item.id = await this.session.hash(item.label)
-        item.updated = now
-        return this.item.set(item)
-      } catch (e) {
-        throw e
-      }
+      await this.exist(oldKeys)
+      await this.free(keys)
+      await this.del(oldKeys)
+      var now = Date.now() / 1000
+      item.id = await this.session.hash(item.label)
+      item.updated = now
+      return this.item.set(item)
     } else {
       return new Promise((resolve, reject) => {
         reject(new Error('UPDATE_ITEM_NOT_SELECTED'))
@@ -82,7 +78,7 @@ const item = {
     try {
       await this.free(['item', hub, item.id])
       return this.item.create(item)
-    } catch (e) {
+    } catch {
       return this.item.update(item)
     }
   },
@@ -105,15 +101,9 @@ const item = {
   async get (id) {
     const selectedHub = await this.session.get()
     if (selectedHub) {
-      try {
-        // let id = await this.session.hash(label)
-        let keys = ['item', selectedHub.id, id]
-        let data = await this.get(keys)
-        var dec = await this.session.unpack(data, selectedHub.keyword)
-        return dec
-      } catch (e) {
-        throw e
-      }
+      let keys = ['item', selectedHub.id, id]
+      let data = await this.get(keys)
+      return this.session.unpack(data, selectedHub.keyword)
     } else {
       throw new Error('GET_ITEM_NOT_SELECTED')
     }
@@ -129,7 +119,7 @@ const item = {
       let items = await this.getAll(keys)
       try {
         return this.item.unpack(items, selectedHub)
-      } catch (e) {
+      } catch {
         this.session.clearKeyword()
         return new Error('ITEMS_READ_FAIL')
       }
