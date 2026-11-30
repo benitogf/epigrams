@@ -31,3 +31,6 @@ jobs:
 
       - name: Run E2E tests
         run: npm run test:e2e
+
+      - name: Check deployed refresh and offline behavior
+        run: npm run build && node scripts/test-deployment.mjs

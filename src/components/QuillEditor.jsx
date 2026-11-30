@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from 'react'
 import Quill from 'quill'
+import Dialog from './Dialog'
 import 'quill/dist/quill.snow.css'
 import { createBackup, DEFAULT_LAYOUT, MARGINS, pageDimensions, parseBackup, validateDocument } from '../lib/document'
 import { documentStore, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
@@ -46,6 +47,7 @@ export default function QuillEditor() {
   const [error, setError] = useState('')
   const [layout, setLayout] = useState(DEFAULT_LAYOUT)
   const [versions, setVersions] = useState(null)
+  const [panel, setPanel] = useState(null)
   const [width, height] = pageDimensions(layout)
 
   function readEditorDocument() {
@@ -233,30 +235,44 @@ export default function QuillEditor() {
     <style>{`@page { size: ${width}mm ${height}mm; margin: ${MARGINS[layout.margin]}mm; background: #1a1a1a; }`}</style>
     <header className="document-controls">
       <div className="document-actions">
-        <strong>epigrams</strong>
-        <button onClick={exportDocument} disabled={!ready || busy}>Export backup</button>
-        <button onClick={() => fileRef.current.click()} disabled={busy || loading}>Import backup</button>
-        <button onClick={showRecovery} disabled={busy || loading}>Recovery</button>
-        <button onClick={printDocument} disabled={!ready || busy}>Print / PDF</button>
-        <span className="save-status" role="status">{status}</span>
-      </div>
-      <div className="page-controls">
-        <label>Paper <select value={layout.paper} disabled={!ready || busy} onChange={event => changeLayout('paper', event.target.value)}>
-          <option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option>
-        </select></label>
-        <label>Orientation <select value={layout.orientation} disabled={!ready || busy} onChange={event => changeLayout('orientation', event.target.value)}>
-          <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
-        </select></label>
-        <label>Margins <select value={layout.margin} disabled={!ready || busy} onChange={event => changeLayout('margin', event.target.value)}>
-          <option value="normal">Normal</option><option value="narrow">Narrow</option><option value="wide">Wide</option>
-        </select></label>
-        <small>For matching PDFs, enable background graphics and disable browser headers/footers.</small>
+        <button className="icon-button menu-toggle" aria-label="Open document menu" aria-haspopup="dialog" onClick={() => setPanel('menu')}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <strong className="wordmark">epigrams<span>.</span></strong>
+        <span className={`save-status ${status === 'Saved' ? 'is-saved' : ''}`} role="status">{status}</span>
+        <button className="layout-shortcut" onClick={() => setPanel('settings')} disabled={!ready || busy} aria-label="Page setup" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+          <span>{layout.paper.toUpperCase()} <span className="layout-orientation">· {layout.orientation}</span></span>
+        </button>
       </div>
       {error && <div role="alert" className="error-message">{error} <button onClick={exportRecoveryData}>Export recovery data</button></div>}
     </header>
+    {panel === 'menu' && <Dialog title="Document" className="document-menu" onClose={() => setPanel(null)}>
+      <p className="dialog-description">Your words, kept on this device.</p>
+      <div className="menu-actions">
+        <button aria-label="Export backup" disabled={!ready || busy} onClick={() => { setPanel(null); exportDocument() }}><span>Export backup</span><small>Save a portable copy of your document</small></button>
+        <button aria-label="Import backup" disabled={busy || loading} onClick={() => { setPanel(null); fileRef.current.click() }}><span>Import backup</span><small>Open a previously exported document</small></button>
+        <button aria-label="Recovery" disabled={busy || loading} onClick={() => { setPanel(null); showRecovery() }}><span>Recovery</span><small>Browse and restore earlier saves</small></button>
+        <div className="menu-divider" />
+        <button aria-label="Page setup" disabled={!ready || busy} onClick={() => setPanel('settings')}><span>Page setup</span><small>Paper size, orientation and margins</small></button>
+        <button aria-label="Print / PDF" disabled={!ready || busy} onClick={() => { setPanel(null); printDocument() }}><span>Print / PDF</span><small>Print with your document’s layout</small></button>
+      </div>
+    </Dialog>}
+    {panel === 'settings' && <Dialog title="Page setup" onClose={() => setPanel(null)}>
+      <p className="dialog-description">Shape the page around your writing.</p>
+      <div className="layout-settings">
+        <div className="paper-preview" aria-hidden="true"><div className="preview-sheet" style={{ aspectRatio: `${width} / ${height}`, padding: `${MARGINS[layout.margin] / width * 100}%` }}><i/><i/><i/><i/><i/></div><span>{width} × {height} mm</span></div>
+        <div className="page-controls">
+          <label>Paper<select aria-label="Paper" value={layout.paper} disabled={!ready || busy} onChange={event => changeLayout('paper', event.target.value)}><option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option></select></label>
+          <label>Orientation<select aria-label="Orientation" value={layout.orientation} disabled={!ready || busy} onChange={event => changeLayout('orientation', event.target.value)}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+          <label>Margins<select aria-label="Margins" value={layout.margin} disabled={!ready || busy} onChange={event => changeLayout('margin', event.target.value)}><option value="normal">Normal · 20 mm</option><option value="narrow">Narrow · 10 mm</option><option value="wide">Wide · 30 mm</option></select></label>
+        </div>
+      </div>
+      <div className="print-note"><strong>Printing in dark mode</strong><p>Enable background graphics and turn off browser headers and footers for a PDF that matches your page.</p></div>
+      <footer className="dialog-footer"><span>Changes save automatically</span><button className="primary-button" onClick={() => setPanel(null)}>Done</button></footer>
+    </Dialog>}
     <input ref={fileRef} type="file" accept="application/json,.json" aria-label="Import backup file" hidden disabled={busy || loading} onChange={importFile} />
-    {versions !== null && <section className="recovery-panel" aria-label="Recovery versions">
-      <div className="recovery-heading"><h2>Recovery</h2><button onClick={() => setVersions(null)}>Close recovery</button></div>
+    {versions !== null && <Dialog title="Recovery" className="recovery-dialog" onClose={() => setVersions(null)}><section className="recovery-panel" aria-label="Recovery versions">
       <p>The previous 20 saves and the last nonempty save stay on this device. Export a backup for safekeeping.</p>
       <button onClick={exportRecoveryData}>Export recovery data</button>
       {!versions.length && <p>No recovery versions are available yet.</p>}
@@ -271,7 +287,7 @@ export default function QuillEditor() {
           <button disabled={!document} onClick={() => downloadJSON(createBackup(document), `epigrams-version-${version.revision}.json`)}>Export version</button>
         </li>
       })}</ul>
-    </section>}
+    </section></Dialog>}
     <main ref={hostRef} className="editor-host" aria-busy={!ready || busy} />
   </div>
 }
