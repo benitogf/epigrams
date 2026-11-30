@@ -66,7 +66,7 @@ const hub = {
     try {
       await this.exist(['hub', key])
       await this.hub.select(key, keyword)
-    } catch (e) {
+    } catch {
       return await this.hub.create(key, keyword)
     }
   },

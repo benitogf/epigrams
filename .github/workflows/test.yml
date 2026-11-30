@@ -27,7 +27,7 @@ jobs:
         run: npm run test
 
       - name: Install Playwright browsers
-        run: npx playwright install firefox --with-deps
+        run: npx playwright install chromium firefox --with-deps
 
       - name: Run E2E tests
         run: npm run test:e2e

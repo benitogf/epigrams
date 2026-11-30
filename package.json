@@ -15,7 +15,6 @@
   "dependencies": {
     "browserify-aes": "^1.2.0",
     "buffer": "^6.0.3",
-    "cli-spinners": "^3.2.0",
     "dexie": "^4.0.10",
     "events": "^3.3.0",
     "jsonpack": "^1.1.5",

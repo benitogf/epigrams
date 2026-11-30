@@ -14,6 +14,7 @@ export default defineConfig({
     headless: true,
   },
   projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], headless: true } },
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'], headless: true },

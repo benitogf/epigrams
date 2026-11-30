@@ -1,18 +1,12 @@
 import { useRef, useEffect, useState } from 'react'
 import Quill from 'quill'
 import 'quill/dist/quill.snow.css'
-import wh from '../lib/C137'
-import spinners from 'cli-spinners'
+import { createBackup, DEFAULT_LAYOUT, MARGINS, pageDimensions, parseBackup, validateDocument } from '../lib/document'
+import { documentStore, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
+import { exportLegacyData, readLegacyDocument } from '../lib/legacyDocument'
 
-const freq = 80
+const imageMimetypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/bmp', 'image/apng', 'image/vnd.microsoft.icon']
 
-// image types accepted on paste/drop by quill's uploader module
-const imageMimetypes = [
-  'image/png', 'image/jpeg', 'image/gif', 'image/webp',
-  'image/svg+xml', 'image/bmp', 'image/apng', 'image/vnd.microsoft.icon'
-]
-
-// pasted text keeps its formatting but not its colors, which may be unreadable here
 function stripColors(node, delta) {
   delta.ops.forEach(op => {
     if (op.attributes) {
@@ -23,215 +17,261 @@ function stripColors(node, delta) {
   return delta
 }
 
-function debounce(inner, ms = 0) {
-  let timer = null
-  let resolves = []
-
-  return function (...args) {
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      let result = inner(...args)
-      resolves.forEach(r => r(result))
-      resolves = []
-    }, ms)
-
-    return new Promise((resolve) => resolves.push(resolve))
-  }
+function downloadJSON(value, name) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-async function getDelta(label) {
-  try {
-    let id = await wh.session.hash(label)
-    let content = await wh.item.get(id)
-    let index = 0
-    var images = []
-    for (let dt of content.data.ops) {
-      let img = dt.insert.image
-      if (img && img.indexOf('data:image') === -1) {
-        let id = img
-        images.push(id)
-        let image
-        try {
-          image = await wh.item.get(id)
-        } catch (e) {
-          image = { data: '' }
-        }
-        content.data.ops[index].insert.image = image.data
-      }
-      index++
-    }
-    return { content, images }
-  } catch (e) {
-    return {}
-  }
-}
-
-async function saveDelta(label, data) {
-  let index = 0
-  let images = []
-  for (let dt of data.ops) {
-    let img = dt.insert.image
-    if (img && img.indexOf('data:image') === 0) {
-      let id = await wh.session.hash(label + 'img' + img)
-      try {
-        await wh.item.create({ id, data: img })
-        images.push(id)
-        data.ops[index].insert.image = id
-      } catch (e) {
-        data.ops.slice(index, 1)
-      }
-    }
-    index++
-  }
-  await wh.item.set({ label, data })
-  return images
-}
-
-async function updateTrash(label, images) {
-  let store
-  let trash
-  try {
-    let id = await wh.session.hash(label + ':images')
-    store = await wh.item.get(id)
-    trash = store.data.filter((nf) => images.indexOf(nf) === -1)
-  } catch (e) {
-    store = { data: images }
-    trash = []
-  }
-  await wh.item.set({
-    label: label + ':images',
-    data: images.concat(trash)
-  })
-}
-
-async function clean(label, images) {
-  let id = await wh.session.hash(label + ':images')
-  try {
-    let trash = []
-    let store = await wh.item.get(id)
-    for (let img of store.data) {
-      if (images.indexOf(img) === -1) {
-        trash.push(img)
-      }
-    }
-    await wh.item.delSome(trash)
-    await wh.item.set({ id, data: images })
-  } catch (e) {
-    await wh.item.set({ id, data: [] })
-  }
-}
-
-const printIcon = '<svg version="1.1" x="0px" y="0px" width="24px"height="24px" viewBox="0 0 24 24" enable-background="new 0 0 24 24" xml:space="preserve"><g><g><g><path d="M19,8H5c-1.7,0-3,1.3-3,3v6h4v4h12v-4h4v-6C22,9.3,20.7,8,19,8z M16,19H8v-5h8V19z M19,12c-0.6,0-1-0.4-1-1s0.4-1,1-1c0.6,0,1,0.4,1,1S19.6,12,19,12z M18,3H6v4h12V3z" class="ql-fill"/></g><rect fill="none" width="24" height="24"/></g></g></svg>'
-
-function QuillEditor({ id }) {
+export default function QuillEditor() {
+  const hostRef = useRef(null)
   const editorRef = useRef(null)
-  const quillRef = useRef(null)
-  const loadingRef = useRef(null)
-  const [status, setStatus] = useState('/')
+  const fileRef = useRef(null)
+  const revisionRef = useRef(null)
+  const layoutRef = useRef(DEFAULT_LAYOUT)
+  const readyRef = useRef(false)
+  const dirtyRef = useRef(false)
+  const generationRef = useRef(0)
+  const timerRef = useRef(null)
+  const saveQueueRef = useRef(Promise.resolve())
+  const mountedRef = useRef(false)
+  const replacingRef = useRef(false)
+  const [ready, setReady] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('Loading…')
+  const [error, setError] = useState('')
+  const [layout, setLayout] = useState(DEFAULT_LAYOUT)
+  const [versions, setVersions] = useState(null)
+  const [width, height] = pageDimensions(layout)
+
+  function readEditorDocument() {
+    return validateDocument({ delta: editorRef.current.getContents(), layout: layoutRef.current })
+  }
+
+  function showError(error) {
+    if (!mountedRef.current) return
+    setError(error.message || 'The operation failed. Export your document to keep a copy.')
+    setStatus('Not saved')
+  }
+
+  function queueSave(document, generation = generationRef.current) {
+    const save = saveQueueRef.current.then(async () => {
+      if (mountedRef.current) setStatus('Saving…')
+      const record = await saveDocument(document, revisionRef.current)
+      revisionRef.current = record.revision
+      if (generation === generationRef.current) dirtyRef.current = false
+      if (mountedRef.current) {
+        setStatus(dirtyRef.current ? 'Unsaved changes' : 'Saved')
+        setError('')
+      }
+      return record
+    })
+    saveQueueRef.current = save.catch(() => {})
+    return save
+  }
+
+  function scheduleSave() {
+    if (!readyRef.current) return
+    generationRef.current++
+    dirtyRef.current = true
+    setStatus('Unsaved changes')
+    clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      try { queueSave(readEditorDocument()).catch(showError) } catch (error) { showError(error) }
+    }, 700)
+  }
+
+  async function flushSave() {
+    clearTimeout(timerRef.current)
+    if (readyRef.current && dirtyRef.current) await queueSave(readEditorDocument())
+    else await saveQueueRef.current
+  }
+
+  function displayDocument(document) {
+    editorRef.current.setContents(document.delta, 'silent')
+    editorRef.current.history.clear()
+    layoutRef.current = document.layout
+    setLayout(document.layout)
+    readyRef.current = true
+    setReady(true)
+    editorRef.current.enable()
+  }
 
   useEffect(() => {
-    let mounted = true
+    mountedRef.current = true
+    let cancelled = false
+    const host = hostRef.current
+    const element = document.createElement('div')
+    host.append(element)
+    const editor = new Quill(element, {
+      readOnly: true, theme: 'snow',
+      modules: {
+        uploader: { mimetypes: imageMimetypes },
+        clipboard: { matchers: [[Node.ELEMENT_NODE, stripColors]] },
+        toolbar: [[{ list: 'ordered' }, { list: 'bullet' }, { align: [false, 'center', 'right', 'justify'] }],
+          ['bold', 'italic', 'underline'], [{ color: [] }, { background: [] }, 'clean'], ['image']],
+      },
+    })
+    editorRef.current = editor
+    editor.root.setAttribute('aria-label', 'Document')
+    editor.on('text-change', scheduleSave)
 
-    const loaderStart = () => {
-      const loadSeq = spinners.dots12.frames
-      let frame = 0
-      if (!loadingRef.current) {
-        loadingRef.current = setInterval(() => {
-          if (mounted) {
-            setStatus(loadSeq[frame])
-            frame = frame < loadSeq.length - 1 ? frame + 1 : 0
+    async function loadDocument() {
+      try {
+        let record = await documentStore.documents.get('current')
+        if (cancelled) return
+        if (!record) {
+          const legacy = await readLegacyDocument()
+          if (cancelled) return
+          const initial = legacy || { delta: { ops: [{ insert: '\n' }] }, layout: DEFAULT_LAYOUT }
+          try { record = await saveDocument(initial, null) } catch (error) {
+            record = await documentStore.documents.get('current')
+            if (!record) throw error
           }
-        }, freq)
-      }
-    }
-
-    const loaderStop = () => {
-      setTimeout(() => {
-        if (loadingRef.current) {
-          clearInterval(loadingRef.current)
-          loadingRef.current = null
         }
-        if (mounted) {
-          setStatus('')
-        }
-      }, 600)
-    }
-
-    const initEditor = async () => {
-      loaderStart()
-      
-      await wh.hub.upsert('public', 'public')
-      // StrictMode runs the effect twice, only the mounted run creates the editor
-      if (!mounted) return
-
-      const quill = new Quill(editorRef.current, {
-        modules: {
-          uploader: { mimetypes: imageMimetypes },
-          clipboard: { matchers: [[Node.ELEMENT_NODE, stripColors]] },
-          toolbar: {
-            container: [
-              [{ list: 'ordered' }, { list: 'bullet' }, { align: [false, 'center', 'right', 'justify'] }],
-              ['bold', 'italic', 'underline'],
-              [{ color: [] }, { background: [] }, 'clean'],
-              ['image', 'print']
-            ],
-            handlers: {
-              print() {
-                window.print()
-              }
-            }
-          }
-        },
-        theme: 'snow'
-      })
-
-      quillRef.current = quill
-
-      const toolbarPrint = document.querySelectorAll('.ql-toolbar .ql-print')[0]
-      if (toolbarPrint && toolbarPrint.innerHTML === '') {
-        toolbarPrint.innerHTML = printIcon
+        if (cancelled) return
+        revisionRef.current = record.revision
+        displayDocument(validateDocument(record.document))
+        setStatus('Saved')
+      } catch (error) {
+        if (!cancelled) showError(error)
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-
-      const delta = await getDelta(id)
-      const content = delta.content
-      const images = delta.images || []
-
-      if (content) {
-        quill.setContents(content.data)
-      } else {
-        quill.setContents('')
-      }
-
-      await clean(id, images)
-      loaderStop()
-
-      const update = debounce(async () => {
-        loaderStart()
-        const data = quill.getContents()
-        const savedImages = await saveDelta(id, data)
-        updateTrash(id, savedImages)
-        loaderStop()
-      }, freq * 15)
-
-      quill.on('text-change', update)
     }
-
-    initEditor()
-
+    loadDocument()
+    const warnBeforeLeaving = event => {
+      if (!dirtyRef.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    const saveWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushSave().catch(showError)
+    }
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    document.addEventListener('visibilitychange', saveWhenHidden)
     return () => {
-      mounted = false
-      if (loadingRef.current) {
-        clearInterval(loadingRef.current)
-      }
+      cancelled = true
+      mountedRef.current = false
+      readyRef.current = false
+      clearTimeout(timerRef.current)
+      editor.off('text-change', scheduleSave)
+      window.removeEventListener('beforeunload', warnBeforeLeaving)
+      document.removeEventListener('visibilitychange', saveWhenHidden)
+      host.replaceChildren()
     }
-  }, [id])
+    // The editor's handlers use refs so pending saves always see the current document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  return (
-    <div className="vue-quill">
-      <h3 className={`status ${status !== '' ? 'active' : ''}`}>{status}</h3>
-      <div ref={editorRef}></div>
-    </div>
-  )
+  function changeLayout(name, value) {
+    const next = { ...layoutRef.current, [name]: value }
+    layoutRef.current = next
+    setLayout(next)
+    scheduleSave()
+  }
+
+  async function replaceDocument(prepareDocument) {
+    if (replacingRef.current) return
+    replacingRef.current = true
+    setBusy(true)
+    editorRef.current.disable()
+    try {
+      const document = await prepareDocument()
+      if (!document) return
+      await flushSave()
+      const generation = ++generationRef.current
+      await queueSave(document, generation)
+      displayDocument(document)
+      setVersions(null)
+    } catch (error) { showError(error) } finally {
+      replacingRef.current = false
+      if (readyRef.current) editorRef.current.enable()
+      setBusy(false)
+    }
+  }
+
+  async function importFile(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    await replaceDocument(async () => {
+      if (file.size > 50 * 1024 * 1024) throw new Error('Choose a backup smaller than 50 MB.')
+      const document = parseBackup(await file.text())
+      if (!window.confirm('Replace this document with the backup? Your current saved version will remain in Recovery.')) return
+      return document
+    })
+  }
+
+  function exportDocument() {
+    try { downloadJSON(createBackup(readEditorDocument()), `epigrams-${new Date().toISOString().slice(0, 10)}.json`) } catch (error) { showError(error) }
+  }
+
+  async function showRecovery() {
+    try { setVersions(await listRecoveryVersions()) } catch (error) { showError(error) }
+  }
+
+  async function exportRecoveryData() {
+    try {
+      downloadJSON({ ...await exportStoredData(), legacy: await exportLegacyData() }, 'epigrams-recovery-data.json')
+    } catch (error) { showError(error) }
+  }
+
+  async function printDocument() {
+    try {
+      await flushSave()
+      await Promise.all(Array.from(editorRef.current.root.querySelectorAll('img'), image => image.decode().catch(() => {})))
+      window.print()
+    } catch (error) { showError(error) }
+  }
+
+  return <div className="document-app" style={{ '--page-width': `${width}mm`, '--page-height': `${height}mm`, '--page-margin': `${MARGINS[layout.margin]}mm` }}>
+    <style>{`@page { size: ${width}mm ${height}mm; margin: ${MARGINS[layout.margin]}mm; background: #1a1a1a; }`}</style>
+    <header className="document-controls">
+      <div className="document-actions">
+        <strong>epigrams</strong>
+        <button onClick={exportDocument} disabled={!ready || busy}>Export backup</button>
+        <button onClick={() => fileRef.current.click()} disabled={busy || loading}>Import backup</button>
+        <button onClick={showRecovery} disabled={busy || loading}>Recovery</button>
+        <button onClick={printDocument} disabled={!ready || busy}>Print / PDF</button>
+        <span className="save-status" role="status">{status}</span>
+      </div>
+      <div className="page-controls">
+        <label>Paper <select value={layout.paper} disabled={!ready || busy} onChange={event => changeLayout('paper', event.target.value)}>
+          <option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option>
+        </select></label>
+        <label>Orientation <select value={layout.orientation} disabled={!ready || busy} onChange={event => changeLayout('orientation', event.target.value)}>
+          <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+        </select></label>
+        <label>Margins <select value={layout.margin} disabled={!ready || busy} onChange={event => changeLayout('margin', event.target.value)}>
+          <option value="normal">Normal</option><option value="narrow">Narrow</option><option value="wide">Wide</option>
+        </select></label>
+        <small>For matching PDFs, enable background graphics and disable browser headers/footers.</small>
+      </div>
+      {error && <div role="alert" className="error-message">{error} <button onClick={exportRecoveryData}>Export recovery data</button></div>}
+    </header>
+    <input ref={fileRef} type="file" accept="application/json,.json" aria-label="Import backup file" hidden disabled={busy || loading} onChange={importFile} />
+    {versions !== null && <section className="recovery-panel" aria-label="Recovery versions">
+      <div className="recovery-heading"><h2>Recovery</h2><button onClick={() => setVersions(null)}>Close recovery</button></div>
+      <p>The previous 20 saves and the last nonempty save stay on this device. Export a backup for safekeeping.</p>
+      <button onClick={exportRecoveryData}>Export recovery data</button>
+      {!versions.length && <p>No recovery versions are available yet.</p>}
+      <ul>{versions.map(version => {
+        let document
+        try { document = validateDocument(version.document) } catch { /* Keep damaged versions available in the raw export. */ }
+        return <li key={version.id}>
+          <span>{version.label || 'Previous save'} · {new Date(version.savedAt).toLocaleString()} · version {version.revision}</span>
+          <button disabled={!document || busy} onClick={() => {
+            if (window.confirm('Restore this version? The current saved version will remain in Recovery.')) replaceDocument(() => document)
+          }}>Restore</button>
+          <button disabled={!document} onClick={() => downloadJSON(createBackup(document), `epigrams-version-${version.revision}.json`)}>Export version</button>
+        </li>
+      })}</ul>
+    </section>}
+    <main ref={hostRef} className="editor-host" aria-busy={!ready || busy} />
+  </div>
 }
-
-export default QuillEditor

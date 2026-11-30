@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       filename: 'service.worker.js',
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,jpg,gif,svg,eot,ttf,woff,woff2}'],

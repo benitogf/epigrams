@@ -11,7 +11,7 @@ const workerSession = {
       let result = cipher.update(txt, 'utf8', 'base64')
       result += cipher.final('base64')
       return result
-    } catch (e) {
+    } catch {
       return false
     }
   },
@@ -20,7 +20,7 @@ const workerSession = {
       let decipher = aes.createDecipher('aes-256-cbc', pwd)
       let result = decipher.update(enc, 'base64', 'utf8') + decipher.final('utf8')
       return result
-    } catch (e) {
+    } catch {
       return false
     }
   },
