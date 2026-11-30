@@ -15,13 +15,16 @@ export default defineConfig({
         globIgnores: ['**/index.html'],
         navigateFallback: null,
         skipWaiting: true,
-        clientsClaim: true,
+        clientsClaim: false,
         importScripts: ['./update-shell.js'],
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.mode === 'navigate',
             handler: 'NetworkFirst',
-            options: { cacheName: 'epigrams-pages' },
+            options: {
+              cacheName: 'epigrams-pages',
+              plugins: [{ requestWillFetch: async ({ request }) => new Request(request, { cache: 'reload' }) }],
+            },
           },
           {
             urlPattern: /^https:\/\/benitogf\.github\.io\/epigrams\/.*/i,

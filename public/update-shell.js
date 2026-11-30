@@ -20,5 +20,6 @@ self.addEventListener('activate', event => {
     for (const request of await pages.keys()) urls.add(request.url)
     await Promise.all(Array.from(urls, url => pages.put(url, response.clone())))
     await caches.delete(stagingCache)
+    await self.clients.claim()
   })())
 })
