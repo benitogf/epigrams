@@ -1,10 +1,12 @@
 import { useRef, useEffect, useState } from 'react'
 import Quill from 'quill'
 import Dialog from './Dialog'
+import Icon from './Icon'
 import 'quill/dist/quill.snow.css'
 import { createBackup, DEFAULT_LAYOUT, MARGINS, pageDimensions, parseBackup, validateDocument } from '../lib/document'
 import { documentStore, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
 import { exportLegacyData, readLegacyDocument } from '../lib/legacyDocument'
+import { readEditorView, saveEditorView, usePageGuides } from '../lib/pageGuides'
 
 const imageMimetypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/bmp', 'image/apng', 'image/vnd.microsoft.icon']
 
@@ -48,7 +50,14 @@ export default function QuillEditor() {
   const [layout, setLayout] = useState(DEFAULT_LAYOUT)
   const [versions, setVersions] = useState(null)
   const [panel, setPanel] = useState(null)
+  const [showPages, setShowPages] = useState(readEditorView)
   const [width, height] = pageDimensions(layout)
+  usePageGuides(hostRef, ready, showPages, layout)
+
+  function changeEditorView(pages) {
+    setShowPages(pages)
+    saveEditorView(pages)
+  }
 
   function readEditorDocument() {
     return validateDocument({ delta: editorRef.current.getContents(), layout: layoutRef.current })
@@ -250,12 +259,12 @@ export default function QuillEditor() {
     {panel === 'menu' && <Dialog title="Document" className="document-menu" onClose={() => setPanel(null)}>
       <p className="dialog-description">Your words, kept on this device.</p>
       <div className="menu-actions">
-        <button aria-label="Export backup" disabled={!ready || busy} onClick={() => { setPanel(null); exportDocument() }}><span>Export backup</span><small>Save a portable copy of your document</small></button>
-        <button aria-label="Import backup" disabled={busy || loading} onClick={() => { setPanel(null); fileRef.current.click() }}><span>Import backup</span><small>Open a previously exported document</small></button>
-        <button aria-label="Recovery" disabled={busy || loading} onClick={() => { setPanel(null); showRecovery() }}><span>Recovery</span><small>Browse and restore earlier saves</small></button>
+        <button aria-label="Export backup" disabled={!ready || busy} onClick={() => { setPanel(null); exportDocument() }}><Icon name="download" /><span>Export backup</span><small>Save a portable copy of your document</small></button>
+        <button aria-label="Import backup" disabled={busy || loading} onClick={() => { setPanel(null); fileRef.current.click() }}><Icon name="upload" /><span>Import backup</span><small>Open a previously exported document</small></button>
+        <button aria-label="Recovery" disabled={busy || loading} onClick={() => { setPanel(null); showRecovery() }}><Icon name="history" /><span>Recovery</span><small>Browse and restore earlier saves</small></button>
         <div className="menu-divider" />
-        <button aria-label="Page setup" disabled={!ready || busy} onClick={() => setPanel('settings')}><span>Page setup</span><small>Paper size, orientation and margins</small></button>
-        <button aria-label="Print / PDF" disabled={!ready || busy} onClick={() => { setPanel(null); printDocument() }}><span>Print / PDF</span><small>Print with your document’s layout</small></button>
+        <button aria-label="Page setup" disabled={!ready || busy} onClick={() => setPanel('settings')}><Icon name="page" /><span>Page setup</span><small>Paper, margins and editor view</small></button>
+        <button aria-label="Print / PDF" disabled={!ready || busy} onClick={() => { setPanel(null); printDocument() }}><Icon name="print" /><span>Print / PDF</span><small>Print with your document’s layout</small></button>
       </div>
     </Dialog>}
     {panel === 'settings' && <Dialog title="Page setup" onClose={() => setPanel(null)}>
@@ -268,6 +277,14 @@ export default function QuillEditor() {
           <label>Margins<select aria-label="Margins" value={layout.margin} disabled={!ready || busy} onChange={event => changeLayout('margin', event.target.value)}><option value="normal">Normal · 20 mm</option><option value="narrow">Narrow · 10 mm</option><option value="wide">Wide · 30 mm</option></select></label>
         </div>
       </div>
+      <fieldset className="editor-view">
+        <legend>Editor view</legend>
+        <div className="view-options">
+          <label><input type="radio" name="editor-view" value="pages" checked={showPages} onChange={() => changeEditorView(true)} /><Icon name="pages" /><span>Page guides</span></label>
+          <label><input type="radio" name="editor-view" value="continuous" checked={!showPages} onChange={() => changeEditorView(false)} /><Icon name="continuous" /><span>Continuous</span></label>
+        </div>
+        <p>Numbered guides mark approximate page breaks. Print preview shows the final pagination.</p>
+      </fieldset>
       <div className="print-note"><strong>Printing in dark mode</strong><p>Enable background graphics and turn off browser headers and footers for a PDF that matches your page.</p></div>
       <footer className="dialog-footer"><span>Changes save automatically</span><button className="primary-button" onClick={() => setPanel(null)}>Done</button></footer>
     </Dialog>}

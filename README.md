@@ -4,6 +4,8 @@
 
 A local-first rich text editor with recoverable persistence using IndexedDB.
 
+**[Open epigrams →](https://benitogf.github.io/epigrams/)** — the live GitHub Pages deployment.
+
 ## Features
 
 - **Rich text editing** with Quill editor
@@ -73,9 +75,13 @@ boundary either. No document content is uploaded by the app.
 
 ## Layout and PDF
 
-The desktop editor shows a centered, paper-width continuous document with the chosen
-margins. Mobile screens use a fluid editing width. The browser paginates the document
-when printing; the editor is not an exact live pagination preview.
+The desktop editor shows a centered, paper-width document with the chosen margins.
+Numbered page guides mark approximate boundaries in the margins without changing
+your text. In **Page setup → Editor view**, choose **Continuous** to hide them.
+This view preference stays on this browser and does not change backups or printing.
+Mobile screens use a fluid editing width with guides scaled to the available space.
+The browser paginates the document when printing; guides are not an exact live print
+preview, especially around images, headings and long paragraphs.
 
 Choose paper, orientation and margins, then **Print / PDF**. In the browser dialog,
 enable **Background graphics**, disable headers/footers, use 100% scale and the
@@ -84,7 +90,7 @@ highlights. Browser/printer settings can override CSS page size and backgrounds.
 
 ## Deployed updates
 
-Online navigation checks the network for the latest page. Refresh to load a new
+Online navigation bypasses the browser's HTTP cache for the latest page. Refresh to load a new
 deployment without clearing browser storage. New service workers activate without
 reloading an open editor and prepare matching offline HTML alongside cached assets.
 The update mechanism never clears document databases. An older installed worker

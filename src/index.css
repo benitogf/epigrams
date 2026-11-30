@@ -22,7 +22,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline
 .dialog-heading h2 { margin: 0; font-size: 22px; font-weight: 550; letter-spacing: -.5px; }
 .dialog-description { color: #a0a5ad; font-size: 14px; margin: 6px 0 28px; }
 .menu-actions { display: grid; gap: 4px; }
-.menu-actions button { text-align: left; display: grid; gap: 5px; border: 0; background: transparent; padding: 13px 14px; border-radius: 9px; }
+.menu-actions button { text-align: left; display: grid; grid-template-columns: 32px 1fr; column-gap: 12px; row-gap: 5px; border: 0; background: transparent; padding: 13px 14px; border-radius: 9px; }
+.menu-actions .option-icon { grid-row: span 2; align-self: center; color: #acbba5; }
+.menu-actions small { grid-column: 2; }
 .menu-actions button span { font-size: 15px; }
 .menu-actions small { font-size: 12px; color: #9ca2aa; }
 .menu-divider { border-top: 1px solid #ffffff0e; margin: 10px 0; }
@@ -35,6 +37,22 @@ button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline
 .page-controls { display: grid; gap: 16px; }
 .page-controls label { display: grid; gap: 7px; font-size: 12px; color: #aeb3ba; }
 .page-controls select { width: 100%; min-height: 38px; font-size: 14px; background: #2b2e33; border-color: #ffffff18; border-radius: 7px; }
+.editor-view { margin: 26px 0 0; padding: 0; border: 0; min-width: 0; }
+.editor-view legend { padding: 0; margin-bottom: 10px; font-size: 12px; color: #aeb3ba; }
+.view-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.view-options label { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 13px 8px; border: 1px solid #ffffff1a; border-radius: 8px; color: #aeb3ba; cursor: pointer; font-size: 13px; }
+.view-options label:has(:checked) { border-color: #9eae99; background: #9eae9914; color: #d6dfcf; }
+.view-options label:has(:focus-visible) { outline: 2px solid #8dbaff; outline-offset: 3px; }
+.view-options input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.editor-view p { margin: 10px 0 0; color: #929aa3; font-size: 12px; line-height: 1.5; }
+.page-guides { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.page-boundary { position: absolute; left: 0; right: 0; height: 1px; color: #9eae99; }
+.page-boundary::before, .page-boundary::after { content: ''; position: absolute; top: 0; width: max(8px, calc(var(--guide-inset) - 12px)); border-top: 1px dashed #9eae99a0; }
+.page-boundary::before { left: 0; }
+.page-boundary::after { right: 0; }
+.page-boundary span { position: absolute; top: 7px; right: 8px; font: 10px system-ui, sans-serif; color: #a4b19e; }
+.page-boundary span::before { content: 'PAGE '; font-size: 8px; letter-spacing: .5px; }
+.compact-guides .page-boundary span::before { content: none; }
 .print-note { margin: 26px 0; padding: 15px 17px; background: #ffffff04; border: 1px solid #ffffff09; border-radius: 9px; font-size: 12px; color: #a5abb3; line-height: 1.6; }
 .print-note strong { color: #d5d8dc; font-weight: 500; }
 .print-note p { margin: 4px 0 0; }
@@ -70,6 +88,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline
   .layout-orientation { display: none; }
   .dialog-body { padding: 22px; }
   .layout-settings { grid-template-columns: 110px 1fr; gap: 18px; }
+  .menu-actions button { padding: 12px 6px; column-gap: 8px; grid-template-columns: 26px 1fr; }
+  .page-boundary span { right: 3px; font-size: 9px; }
+  .page-boundary span::before { content: none; }
   .editor-host .ql-editor { padding: 24px 16px; font-size: 16px; }
   .editor-host .ql-container, .editor-host .ql-editor { min-height: 65vh; }
 
@@ -78,7 +99,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline
 @media print {
   :root, body { background: #1a1a1a; color: #e0e0e0; }
   * { print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important; }
-  .document-controls, .ql-toolbar, .app-dialog, .recovery-panel, .ql-tooltip { display: none !important; }
+  .document-controls, .ql-toolbar, .app-dialog, .recovery-panel, .ql-tooltip, .page-guides { display: none !important; }
   .editor-host { padding: 0; }
   .editor-host .ql-container, .editor-host .ql-editor {
     width: 100%; min-height: 0; height: auto; margin: 0; padding: 0;
