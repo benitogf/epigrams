@@ -35,3 +35,38 @@ export async function exportLegacyData() {
     return await db.table('items').toArray()
   } finally { db.close() }
 }
+
+// Archive each original before deleting it. A crash leaves either the source, its
+// encrypted archive, or both. Process one row at a time for image-heavy databases.
+export async function retireLegacyData(archive) {
+  const legacyKeys = Object.keys(localStorage).filter(key => /^(item|hub):/.test(key))
+  for (const id of legacyKeys) {
+    const data = localStorage.getItem(id)
+    if (data === null) continue
+    await archive({ id, data, source: 'localStorage' })
+    if (localStorage.getItem(id) !== data) throw new Error('An older tab changed legacy data. Close it and retry protecting older copies.')
+    localStorage.removeItem(id)
+  }
+  const legacySession = sessionStorage.getItem('hub')
+  if (legacySession !== null) {
+    await archive({ id: 'hub', data: legacySession, source: 'sessionStorage' })
+    sessionStorage.removeItem('hub')
+  }
+  if (!await Dexie.exists('c137')) return
+  const db = new Dexie('c137')
+  try {
+    await db.open()
+    const items = db.table('items')
+    const keys = await items.toCollection().primaryKeys()
+    for (const key of keys) {
+      const row = await items.get(key)
+      if (!row) continue
+      await archive(row)
+      await db.transaction('rw', items, async () => {
+        if (JSON.stringify(await items.get(key)) !== JSON.stringify(row)) throw new Error('An older tab changed legacy data. Close other Epigrams tabs, then retry protecting older copies.')
+        await items.delete(key)
+      })
+    }
+    if (await items.count()) throw new Error('Older data remains. Close other Epigrams tabs, then retry protecting older copies.')
+  } finally { db.close() }
+}

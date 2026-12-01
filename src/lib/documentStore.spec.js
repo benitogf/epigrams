@@ -42,7 +42,7 @@ describe('recoverable saves', () => {
   })
 
   it('keeps damaged current data in recovery export when restoring a valid snapshot', async () => {
-    await db.documents.put({ documentId: 'default', name: 'default', nameKey: 'default', revision: 3, savedAt: new Date().toISOString(), document: { broken: true } })
+    await db.documents.put({ recordId: 'default', documentId: 'default', name: 'default', nameKey: 'default', revision: 3, savedAt: new Date().toISOString(), document: { broken: true } })
     await saveDocument('default', document('restored'), 3, db)
     expect((await exportStoredData('default', db)).history[0].document).toEqual({ broken: true })
   })

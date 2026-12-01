@@ -2,10 +2,12 @@ import { useRef, useEffect, useState } from 'react'
 import Quill from 'quill'
 import Dialog from './Dialog'
 import DocumentLibrary from './DocumentLibrary'
+import DocumentSecurity from './DocumentSecurity'
+import { createProtection, decryptValue, exportBackup, importBackup, readBackupEnvelope, isEncrypted, isProtected, verifyProtection } from '../lib/encryption'
 import Icon from './Icon'
 import 'quill/dist/quill.snow.css'
-import { createBackup, DEFAULT_LAYOUT, MARGINS, pageDimensions, parseBackup, validateDocument } from '../lib/document'
-import { DEFAULT_DOCUMENT_ID, initializeDocuments, createDocument, getDocument, listDocuments, renameDocument, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
+import { DEFAULT_LAYOUT, MARGINS, pageDimensions, validateDocument } from '../lib/document'
+import { changeProtection, finishLegacyProtection, DEFAULT_DOCUMENT_ID, initializeDocuments, createDocument, getDocument, listDocuments, renameDocument, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
 import { readEditorView, saveEditorView, usePageGuides } from '../lib/pageGuides'
 
 const imageMimetypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/bmp', 'image/apng', 'image/vnd.microsoft.icon']
@@ -63,6 +65,10 @@ export default function QuillEditor() {
   const [panel, setPanel] = useState(null)
   const [documents, setDocuments] = useState([])
   const [currentDocument, setCurrentDocument] = useState({ id: DEFAULT_DOCUMENT_ID, name: 'default' })
+  const [unlocked, setUnlocked] = useState(false)
+  const [protectedDocument, setProtectedDocument] = useState(false)
+  const [cleanupPending, setCleanupPending] = useState(false)
+  const [pendingImport, setPendingImport] = useState(null)
   const [showPages, setShowPages] = useState(readEditorView)
   const [width, height] = pageDimensions(layout)
   usePageGuides(hostRef, ready, showPages, layout)
@@ -86,7 +92,7 @@ export default function QuillEditor() {
     const session = activeRef.current
     const save = saveQueueRef.current.then(async () => {
       if (mountedRef.current) setStatus('Saving…')
-      const record = await saveDocument(session.id, document, session.revision)
+      const record = await saveDocument(session.id, document, session.revision, undefined, session.protection)
       session.revision = record.revision
       if (activeRef.current === session && generation === generationRef.current) dirtyRef.current = false
       if (mountedRef.current && activeRef.current === session) {
@@ -130,7 +136,12 @@ export default function QuillEditor() {
   }
 
   function activateDocument(record) {
-    activeRef.current = { id: record.documentId, revision: record.revision }
+    activeRef.current = { id: record.documentId, revision: record.revision, protection: null }
+    saveQueueRef.current = Promise.resolve()
+    setUnlocked(false)
+    setProtectedDocument(isProtected(record))
+    setCleanupPending(!!record.legacyCleanupPending)
+    setPendingImport(null)
     generationRef.current++
     dirtyRef.current = false
     readyRef.current = false
@@ -144,6 +155,7 @@ export default function QuillEditor() {
     layoutRef.current = DEFAULT_LAYOUT
     setLayout(DEFAULT_LAYOUT)
     try { sessionStorage.setItem('epigrams-active-document', record.documentId) } catch { /* Selection still works without browser preferences. */ }
+    if (isProtected(record)) { setStatus('Locked'); return }
     displayDocument(validateDocument(record.document))
     setStatus('Saved')
   }
@@ -205,6 +217,7 @@ export default function QuillEditor() {
       editor.off('text-change', scheduleSave)
       window.removeEventListener('beforeunload', warnBeforeLeaving)
       document.removeEventListener('visibilitychange', saveWhenHidden)
+      activeRef.current = { id: null, revision: null, protection: null }
       host.replaceChildren()
     }
     // The editor's handlers use refs so pending saves always see the current document.
@@ -267,24 +280,35 @@ export default function QuillEditor() {
     })
   }
 
-  async function replaceDocument(prepareDocument) {
+  async function replaceDocument(prepareDocument, propagateError = false) {
     if (replacingRef.current) return
-    try { await withEditorLocked(async () => {
-      const document = await prepareDocument()
-      if (!document) return
+    try { return await withEditorLocked(async () => {
+      const prepared = await prepareDocument()
+      if (!prepared) return
+      const document = prepared.importedDocument || prepared
+      const importedProtection = prepared.protection || null
       if (!initializedRef.current) {
-        await initializeDocuments(undefined, async () => document)
+        await initializeDocuments(undefined, async () => document, importedProtection)
         initializedRef.current = true
         const record = await getDocument(DEFAULT_DOCUMENT_ID)
-        activeRef.current = { id: record.documentId, revision: record.revision }
+        activeRef.current = { id: record.documentId, revision: record.revision, protection: importedProtection }
+        setProtectedDocument(isProtected(record))
+        setUnlocked(!!importedProtection)
+        setCleanupPending(!!record.legacyCleanupPending)
+        if (record.legacyCleanupPending) {
+          await finishLegacyProtection(record.documentId, importedProtection)
+          setCleanupPending(false)
+        }
         setCurrentDocument({ id: record.documentId, name: record.name })
       }
       await flushSave()
+      if (importedProtection && !activeRef.current.protection) await applyProtection(importedProtection)
       const generation = ++generationRef.current
       await queueSave(document, generation)
       displayDocument(document)
       setVersions(null)
-    }) } catch (error) { showError(error) }
+      return true
+    }) } catch (error) { if (propagateError) throw error; showError(error) }
   }
 
   async function importFile(event) {
@@ -293,27 +317,116 @@ export default function QuillEditor() {
     if (!file) return
     await replaceDocument(async () => {
       if (file.size > 50 * 1024 * 1024) throw new Error('Choose a backup smaller than 50 MB.')
-      const document = parseBackup(await file.text())
+      const text = await file.text()
+      if (isEncrypted(readBackupEnvelope(text))) { setPendingImport(text); setPanel('import'); return }
+      const imported = await importBackup(text)
       if (!window.confirm(`Replace “${currentDocument.name}” with the backup? Its current saved version will remain in Recovery.`)) return
-      return document
+      return imported.document
     })
+  }
+
+  async function importUnlockedBackup(passphrase) {
+    const imported = await replaceDocument(async () => {
+      const imported = await importBackup(pendingImport, passphrase)
+      if (!window.confirm(`Replace “${currentDocument.name}” with the backup? Its current saved version will remain in Recovery.`)) return
+      return { importedDocument: imported.document, protection: imported.protection }
+    }, true)
+    if (imported) { setPendingImport(null); setPanel(null) }
+  }
+
+  async function exportVersion(document, filename) {
+    const session = activeRef.current
+    try {
+      const latest = await getDocument(session.id)
+      if (isProtected(latest) && !session.protection) throw new Error('This document was encrypted in another tab. Unlock it before exporting a backup.')
+      downloadJSON(await exportBackup(document, session.protection), filename)
+    } catch (error) { showError(error) }
   }
 
   function exportDocument() {
     const name = currentDocument.name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 80)
-    try { downloadJSON(createBackup(readEditorDocument()), `epigrams-${name}-${new Date().toISOString().slice(0, 10)}.json`) } catch (error) { showError(error) }
+    try { return exportVersion(readEditorDocument(), `epigrams-${name}-${new Date().toISOString().slice(0, 10)}.json`) } catch (error) { showError(error) }
+  }
+
+  async function applyProtection(nextProtection) {
+    const session = activeRef.current
+    const record = await changeProtection(session.id, session.revision, session.protection, nextProtection)
+    session.revision = record.revision
+    session.protection = nextProtection
+    setProtectedDocument(!!nextProtection)
+    setUnlocked(!!nextProtection)
+    setCleanupPending(!!record.legacyCleanupPending)
+    setVersions(null)
+    if (record.legacyCleanupPending) {
+      try {
+        await finishLegacyProtection(session.id, nextProtection)
+        setCleanupPending(false)
+      } catch { throw new Error('Your document is encrypted, but older copies still need protection. Keep your passphrase. Open Document security to finish protecting older copies.') }
+    }
+  }
+
+  async function changeDocumentProtection(passphrase) {
+    await withEditorLocked(async () => {
+      await flushSave()
+      const protection = await createProtection(passphrase)
+      await applyProtection(protection)
+      setPanel(null)
+    })
+  }
+
+  async function removeProtection() {
+    if (!window.confirm('Remove encryption? This document, its recovery history and future backups will be readable without a passphrase. Existing encrypted exports still need their original passphrase.')) return
+    await withEditorLocked(async () => { await flushSave(); await applyProtection(null); setPanel(null) })
+  }
+
+  async function finishProtection() {
+    await withEditorLocked(async () => {
+      await finishLegacyProtection(activeRef.current.id, activeRef.current.protection)
+      setCleanupPending(false)
+      setPanel(null)
+    })
+  }
+
+  async function unlockDocument(passphrase) {
+    await withEditorLocked(async () => {
+      const record = await getDocument(activeRef.current.id)
+      const protection = await createProtection(passphrase, record.keyCheck || record.document)
+      await verifyProtection(record, protection)
+      activeRef.current = { id: record.documentId, revision: record.revision, protection }
+      setCleanupPending(!!record.legacyCleanupPending)
+      setUnlocked(true)
+      try {
+        displayDocument(validateDocument(await decryptValue(record.document, protection)))
+        setStatus('Saved')
+      } catch {
+        setPanel(null)
+        showError(new Error('This encrypted save is damaged. Open Recovery to restore an earlier version, or import a backup.'))
+        return
+      }
+      setError('')
+      setPanel(record.legacyCleanupPending ? 'security' : null)
+    })
+  }
+
+  async function lockDocument() {
+    try { await withEditorLocked(async () => {
+      await flushSave()
+      activateDocument(await getDocument(activeRef.current.id))
+      setPanel(null)
+    }) } catch (error) { showError(error) }
   }
 
   async function showRecovery() {
     const session = activeRef.current
     try {
-      const entries = await listRecoveryVersions(session.id)
+      const entries = await listRecoveryVersions(session.id, undefined, session.protection)
       if (activeRef.current === session) setVersions({ documentId: session.id, entries })
     } catch (error) { showError(error) }
   }
 
   async function exportRecoveryData() {
     try {
+      if (cleanupPending) throw new Error('Finish protecting older copies in Document security before exporting recovery data.')
       downloadJSON(await exportStoredData(activeRef.current.id), 'epigrams-recovery-data.json')
     } catch (error) { showError(error) }
   }
@@ -335,6 +448,7 @@ export default function QuillEditor() {
         </button>
         <strong className="wordmark">epigrams<span>.</span></strong>
         <button className="document-switcher" aria-label="Open documents" title={currentDocument.name} aria-haspopup="dialog" disabled={loading || busy || !initializedRef.current} onClick={showDocuments}><Icon name="page" /><span>{currentDocument.name}</span><span aria-hidden="true">⌄</span></button>
+        {protectedDocument && <button className="protection-shortcut" disabled={busy} aria-label={unlocked ? 'Lock document' : 'Unlock document'} onClick={() => unlocked ? lockDocument() : setPanel('unlock')}><Icon name="lock" /><span>{unlocked ? 'Lock' : 'Unlock'}</span></button>}
         <span className={`save-status ${status === 'Saved' ? 'is-saved' : ''}`} role="status">{status}</span>
         <button className="layout-shortcut" onClick={() => setPanel('settings')} disabled={!ready || busy} aria-label="Page setup" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
@@ -348,14 +462,16 @@ export default function QuillEditor() {
       <div className="menu-actions">
         <button aria-label="Documents" disabled={loading || busy || !initializedRef.current} onClick={showDocuments}><Icon name="library" /><span>Documents</span><small>Create, rename or switch documents</small></button>
         <button aria-label="Export backup" disabled={!ready || busy} onClick={() => { setPanel(null); exportDocument() }}><Icon name="download" /><span>Export backup</span><small>Save a portable copy of your document</small></button>
-        <button aria-label="Import backup" disabled={busy || loading} onClick={() => { setPanel(null); fileRef.current.click() }}><Icon name="upload" /><span>Import backup</span><small>Open a previously exported document</small></button>
-        <button aria-label="Recovery" disabled={busy || loading} onClick={() => { setPanel(null); showRecovery() }}><Icon name="history" /><span>Recovery</span><small>Browse and restore earlier saves</small></button>
+        <button aria-label="Import backup" disabled={busy || loading || (protectedDocument && !unlocked)} onClick={() => { setPanel(null); fileRef.current.click() }}><Icon name="upload" /><span>Import backup</span><small>Open a previously exported document</small></button>
+        <button aria-label="Recovery" disabled={busy || loading || (protectedDocument && !unlocked)} onClick={() => { setPanel(null); showRecovery() }}><Icon name="history" /><span>Recovery</span><small>Browse and restore earlier saves</small></button>
+        <button aria-label="Document security" disabled={busy || loading || (!ready && !unlocked)} onClick={() => setPanel('security')}><Icon name="lock" /><span>Document security</span><small>{protectedDocument ? 'Manage this document’s passphrase' : 'Optional encryption and private backups'}</small></button>
         <div className="menu-divider" />
         <button aria-label="Page setup" disabled={!ready || busy} onClick={() => setPanel('settings')}><Icon name="page" /><span>Page setup</span><small>Paper, margins and editor view</small></button>
-        <button aria-label="Print / PDF" disabled={!ready || busy} onClick={() => { setPanel(null); printDocument() }}><Icon name="print" /><span>Print / PDF</span><small>Print with your document’s layout</small></button>
+        <button aria-label="Print / PDF" disabled={!ready || busy} onClick={() => { setPanel(null); printDocument() }}><Icon name="print" /><span>Print / PDF</span><small>{protectedDocument ? 'Printed pages and PDFs are not encrypted' : 'Print with your document’s layout'}</small></button>
       </div>
     </Dialog>}
-    {panel === 'documents' && <DocumentLibrary documents={documents} currentId={currentDocument.id} busy={busy} onClose={() => setPanel(null)} onOpen={id => openDocument(() => getDocument(id))} onCreate={name => openDocument(() => createDocument(name))} onRename={changeDocumentName} />}
+    {['security', 'unlock', 'import'].includes(panel) && <DocumentSecurity key={panel} mode={panel} name={currentDocument.name} protectedDocument={protectedDocument} cleanupPending={panel === 'security' && cleanupPending} busy={busy} onClose={() => { setPanel(null); setPendingImport(null) }} onSubmit={panel === 'unlock' ? unlockDocument : panel === 'import' ? importUnlockedBackup : changeDocumentProtection} onDisable={removeProtection} onCleanup={finishProtection} />}
+    {panel === 'documents'  && <DocumentLibrary documents={documents} currentId={currentDocument.id} busy={busy} onClose={() => setPanel(null)} onOpen={id => openDocument(() => getDocument(id))} onCreate={name => openDocument(() => createDocument(name))} onRename={changeDocumentName} />}
     {panel === 'settings' && <Dialog title="Page setup" onClose={() => setPanel(null)}>
       <p className="dialog-description">Shape the page around your writing.</p>
       <div className="layout-settings">
@@ -377,7 +493,7 @@ export default function QuillEditor() {
       <div className="print-note"><strong>Printing in dark mode</strong><p>Enable background graphics and turn off browser headers and footers for a PDF that matches your page.</p></div>
       <footer className="dialog-footer"><span>Changes save automatically</span><button className="primary-button" onClick={() => setPanel(null)}>Done</button></footer>
     </Dialog>}
-    <input ref={fileRef} type="file" accept="application/json,.json" aria-label="Import backup file" hidden disabled={busy || loading} onChange={importFile} />
+    <input ref={fileRef} type="file" accept="application/json,.json" aria-label="Import backup file" hidden disabled={busy || loading || (protectedDocument && !unlocked)} onChange={importFile} />
     {versions !== null && <Dialog title="Recovery" className="recovery-dialog" onClose={() => setVersions(null)}><section className="recovery-panel" aria-label="Recovery versions">
       <p>Earlier saves of <strong>{currentDocument.name}</strong>. The previous 20 saves and the last nonempty save stay on this device.</p>
       <button onClick={exportRecoveryData}>Export recovery data</button>
@@ -391,10 +507,11 @@ export default function QuillEditor() {
             if (versions.documentId !== activeRef.current.id) return
             if (window.confirm('Restore this version? The current saved version will remain in Recovery.')) replaceDocument(() => document)
           }}>Restore</button>
-          <button disabled={!document} onClick={() => downloadJSON(createBackup(document), `epigrams-version-${version.revision}.json`)}>Export version</button>
+          <button disabled={!document} onClick={() => exportVersion(document, `epigrams-version-${version.revision}.json`)}>Export version</button>
         </li>
       })}</ul>
     </section></Dialog>}
-    <main ref={hostRef} className="editor-host" aria-busy={!ready || busy} />
+    {protectedDocument && !unlocked && <section className="locked-document"><span className="security-emblem"><Icon name="lock" /></span><h1>{currentDocument.name}</h1><p>This document is encrypted.</p><button className="primary-button" disabled={busy} onClick={() => setPanel('unlock')}>Unlock document</button><button disabled={busy} onClick={exportRecoveryData}>Export encrypted recovery data</button></section>}
+    <main hidden={protectedDocument && !unlocked} ref={hostRef} className="editor-host" aria-busy={!ready || busy} />
   </div>
 }

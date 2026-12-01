@@ -11,6 +11,7 @@ A local-first rich text editor with recoverable persistence using IndexedDB.
 - **Rich text editing** with Quill editor
 - **Local persistence** - data stored in browser's IndexedDB
 - **Separate documents** - create, rename and switch documents with isolated content, layout and recovery
+- **Optional encryption** - per-document passphrases protect saved content, recovery history and backups
 - **Portable backups** - export/import JSON with text, formatting, embedded images and page layout
 - **Recovery history** - previous 20 saves plus a separate last nonempty save
 - **Page layout** - centered A4, Letter or Legal paper with orientation and margin controls
@@ -75,7 +76,7 @@ changes; its name is included in the filename. **Import backup** validates the f
 before asking to replace the selected document (the document keeps its name);
 the previous saved version remains in **Recovery**. Backups contain embedded images;
 images originally linked from another website retain their URL and need that host.
-Imports accept epigrams version 1 JSON backups up to 50 MB, not arbitrary HTML, Word
+Imports accept epigrams version 1 JSON backups and encrypted epigrams backups up to 50 MB, not arbitrary HTML, Word
 files, or the raw diagnostic recovery export.
 
 Saves write the current document and recovery history in one transaction. Failed
@@ -90,10 +91,60 @@ keep downloaded backups outside the browser.
 Installations still using the original `c137` database have a one-time validated
 import into **default** in `epigrams-documents`. Initialization is recorded atomically
 with the imported document, so normal loads never fall back to legacy storage.
-The original database is left intact. New saves use structured document records without a full
-content index, avoiding the old index growth. New records and JSON exports are not
-encrypted; the old application's fixed public encryption key was not a privacy
-boundary either. No document content is uploaded by the app.
+The original database is retained until you encrypt **default**. New saves use structured
+document records without a full content index, avoiding the old index growth.
+The original application's fixed public encryption key was not a privacy boundary.
+Its crypto code is used only to read legacy data; new protection uses Web Crypto.
+No document content is uploaded by the app.
+
+## Document encryption
+
+Choose **Document security** in the document menu to set a passphrase (at least 12
+characters). Encryption is optional, separately configured for each document.
+Unprotected documents and old plaintext backups continue to work. This is a chosen
+passphrase, not a WebAuthn / Windows Hello passkey. Store it in your password manager:
+**there is no reset or recovery for a forgotten passphrase.**
+
+- Text, formatting, embedded images, layout, recovery versions and the last nonempty
+  snapshot are encrypted in IndexedDB. Names, document IDs, revision numbers and
+  save times remain visible. Linked images keep their URLs inside encrypted content;
+  the image host can still see requests while you view an unlocked document.
+- **Export backup** and **Export version** use authenticated encrypted JSON for protected
+  documents, including unsaved edits. Import asks for the backup's passphrase. A plain
+  destination becomes protected, including its prior history; an already protected
+  destination keeps its own passphrase. Raw recovery exports keep ciphertext and
+  public metadata and are diagnostic archives, not directly importable backups.
+- Keys are non-extractable Web Crypto keys held only in the active tab's memory.
+  Passphrases and keys are never written to localStorage, sessionStorage or IndexedDB.
+  **Lock**, switching documents and reloading clear the active key, editor and undo
+  history. Locking first saves pending edits; a failed save leaves the document open.
+  Other unlocked tabs must be locked separately. There is no inactivity timer.
+- Change the passphrase or remove encryption in **Document security** while unlocked.
+  Current content and all recovery copies are transformed together in one checked,
+  atomic transaction. Older exports still require the passphrase used when exported.
+  Stale saves are rejected and older cached application writers cannot replace protected
+  records with plaintext. Damaged saves retain their encrypted recovery evidence.
+- When protecting the migrated **default** document, close older Epigrams tabs first.
+  The app archives original `c137` records and legacy browser-storage entries under
+  the new key before removing each original. This includes obsolete indexes and orphaned
+  images. Processing is resumable, one original record at a time. If storage fills or
+  cleanup fails, the current document stays encrypted and Document security shows
+  **Finish protecting older copies**; do not assume old copies are protected until it
+  completes. The encrypted archive remains in raw recovery exports. Large legacy
+  archives require extra space and memory, particularly when changing passphrases.
+
+The versioned envelope uses AES-256-GCM, a fresh random 96-bit nonce per encryption,
+128-bit authentication tags, and PBKDF2-HMAC-SHA-256 with 600,000 iterations and a
+random 128-bit salt. The KDF header is authenticated; unsupported parameters are
+rejected before key derivation. It needs a secure browser context (HTTPS or localhost).
+No custom cipher or stored automatic-unlock secret is used.
+
+Encryption protects saved data and exported backups from someone without the
+passphrase. It does not protect an unlocked page against malicious same-origin
+JavaScript, browser extensions or a compromised device. It cannot securely erase
+prior disk remnants, browser/OS backups, previously downloaded files, or copies in
+older running tabs. **Printed pages and PDFs are not encrypted.** Keep separate
+backups and the passphrase; browser data can still be cleared or lost.
 
 ## Layout and PDF
 
