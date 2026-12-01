@@ -26,7 +26,7 @@ test('mobile menu and settings fit the viewport and dismiss outside', async ({ p
   await trigger.click()
   const menu = page.getByRole('dialog', { name: 'Document', exact: true })
   await expect(menu.getByRole('button', { name: 'Export backup' })).toBeVisible()
-  await expect(menu.locator('.menu-actions button svg')).toHaveCount(5)
+  await expect(menu.locator('.menu-actions button svg')).toHaveCount(6)
   await menu.getByRole('button', { name: 'Page setup' }).click()
   const settings = page.getByRole('dialog', { name: 'Page setup' })
   const bounds = await settings.boundingBox()

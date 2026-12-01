@@ -139,7 +139,7 @@ test('save failure keeps unsaved content exportable and the prior save intact', 
   expect((await readDownload(await download)).document.delta.ops[0].insert).toContain('Unsaved but exportable')
   const stored = await page.evaluate(async () => {
     const { documentStore } = await import('/src/lib/documentStore.js')
-    return (await documentStore.documents.get('current')).document.delta.ops[0].insert
+    return (await documentStore.documents.get('default')).document.delta.ops[0].insert
   })
   expect(stored).toContain('Safe stored note')
 })
@@ -150,7 +150,7 @@ test('failed loads remain read-only and a previous save can be restored', async 
   await expect(page.getByRole('status')).toHaveText('Saved')
   await page.evaluate(async () => {
     const { documentStore } = await import('/src/lib/documentStore.js')
-    await documentStore.documents.update('current', { document: { broken: true } })
+    await documentStore.documents.update('default', { document: { broken: true } })
   })
   await page.reload()
   await expect(page.getByRole('alert')).toContainText('valid text operations')

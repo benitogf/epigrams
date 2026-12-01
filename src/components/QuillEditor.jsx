@@ -1,11 +1,11 @@
 import { useRef, useEffect, useState } from 'react'
 import Quill from 'quill'
 import Dialog from './Dialog'
+import DocumentLibrary from './DocumentLibrary'
 import Icon from './Icon'
 import 'quill/dist/quill.snow.css'
 import { createBackup, DEFAULT_LAYOUT, MARGINS, pageDimensions, parseBackup, validateDocument } from '../lib/document'
-import { documentStore, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
-import { exportLegacyData, readLegacyDocument } from '../lib/legacyDocument'
+import { DEFAULT_DOCUMENT_ID, initializeDocuments, createDocument, getDocument, listDocuments, renameDocument, exportStoredData, listRecoveryVersions, saveDocument } from '../lib/documentStore'
 import { readEditorView, saveEditorView, usePageGuides } from '../lib/pageGuides'
 
 const imageMimetypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/bmp', 'image/apng', 'image/vnd.microsoft.icon']
@@ -29,11 +29,22 @@ function downloadJSON(value, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('The image could not be read. Please try again.'))
+    reader.onabort = () => reject(new Error('Image loading was cancelled.'))
+    reader.readAsDataURL(file)
+  })
+}
+
 export default function QuillEditor() {
   const hostRef = useRef(null)
   const editorRef = useRef(null)
   const fileRef = useRef(null)
-  const revisionRef = useRef(null)
+  const activeRef = useRef({ id: DEFAULT_DOCUMENT_ID, revision: null })
+  const initializedRef = useRef(false)
   const layoutRef = useRef(DEFAULT_LAYOUT)
   const readyRef = useRef(false)
   const dirtyRef = useRef(false)
@@ -50,6 +61,8 @@ export default function QuillEditor() {
   const [layout, setLayout] = useState(DEFAULT_LAYOUT)
   const [versions, setVersions] = useState(null)
   const [panel, setPanel] = useState(null)
+  const [documents, setDocuments] = useState([])
+  const [currentDocument, setCurrentDocument] = useState({ id: DEFAULT_DOCUMENT_ID, name: 'default' })
   const [showPages, setShowPages] = useState(readEditorView)
   const [width, height] = pageDimensions(layout)
   usePageGuides(hostRef, ready, showPages, layout)
@@ -70,12 +83,14 @@ export default function QuillEditor() {
   }
 
   function queueSave(document, generation = generationRef.current) {
+    const session = activeRef.current
     const save = saveQueueRef.current.then(async () => {
       if (mountedRef.current) setStatus('Saving…')
-      const record = await saveDocument(document, revisionRef.current)
-      revisionRef.current = record.revision
-      if (generation === generationRef.current) dirtyRef.current = false
-      if (mountedRef.current) {
+      const record = await saveDocument(session.id, document, session.revision)
+      session.revision = record.revision
+      if (activeRef.current === session && generation === generationRef.current) dirtyRef.current = false
+      if (mountedRef.current && activeRef.current === session) {
+        setCurrentDocument({ id: record.documentId, name: record.name })
         setStatus(dirtyRef.current ? 'Unsaved changes' : 'Saved')
         setError('')
       }
@@ -98,8 +113,10 @@ export default function QuillEditor() {
 
   async function flushSave() {
     clearTimeout(timerRef.current)
-    if (readyRef.current && dirtyRef.current) await queueSave(readEditorDocument())
-    else await saveQueueRef.current
+    try {
+      if (readyRef.current && dirtyRef.current) await queueSave(readEditorDocument())
+      else await saveQueueRef.current
+    } catch (error) { showError(error); throw error }
   }
 
   function displayDocument(document) {
@@ -112,6 +129,25 @@ export default function QuillEditor() {
     editorRef.current.enable()
   }
 
+  function activateDocument(record) {
+    activeRef.current = { id: record.documentId, revision: record.revision }
+    generationRef.current++
+    dirtyRef.current = false
+    readyRef.current = false
+    setReady(false)
+    setCurrentDocument({ id: record.documentId, name: record.name })
+    setVersions(null)
+    setError('')
+    editorRef.current.disable()
+    editorRef.current.setText('', 'silent')
+    editorRef.current.history.clear()
+    layoutRef.current = DEFAULT_LAYOUT
+    setLayout(DEFAULT_LAYOUT)
+    try { sessionStorage.setItem('epigrams-active-document', record.documentId) } catch { /* Selection still works without browser preferences. */ }
+    displayDocument(validateDocument(record.document))
+    setStatus('Saved')
+  }
+
   useEffect(() => {
     mountedRef.current = true
     let cancelled = false
@@ -121,7 +157,7 @@ export default function QuillEditor() {
     const editor = new Quill(element, {
       readOnly: true, theme: 'snow',
       modules: {
-        uploader: { mimetypes: imageMimetypes },
+        uploader: { mimetypes: imageMimetypes, handler: uploadImages },
         clipboard: { matchers: [[Node.ELEMENT_NODE, stripColors]] },
         toolbar: [[{ list: 'ordered' }, { list: 'bullet' }, { align: [false, 'center', 'right', 'justify'] }],
           ['bold', 'italic', 'underline'], [{ color: [] }, { background: [] }, 'clean'], ['image']],
@@ -133,21 +169,17 @@ export default function QuillEditor() {
 
     async function loadDocument() {
       try {
-        let record = await documentStore.documents.get('current')
+        await initializeDocuments()
         if (cancelled) return
-        if (!record) {
-          const legacy = await readLegacyDocument()
-          if (cancelled) return
-          const initial = legacy || { delta: { ops: [{ insert: '\n' }] }, layout: DEFAULT_LAYOUT }
-          try { record = await saveDocument(initial, null) } catch (error) {
-            record = await documentStore.documents.get('current')
-            if (!record) throw error
-          }
-        }
+        initializedRef.current = true
+        const available = await listDocuments()
+        let selected = DEFAULT_DOCUMENT_ID
+        try { selected = sessionStorage.getItem('epigrams-active-document') || selected } catch { /* Use default when browser preferences are unavailable. */ }
+        const id = available.some(document => document.id === selected) ? selected : available[0]?.id
+        const record = await getDocument(id)
         if (cancelled) return
-        revisionRef.current = record.revision
-        displayDocument(validateDocument(record.document))
-        setStatus('Saved')
+        setDocuments(available)
+        activateDocument(record)
       } catch (error) {
         if (!cancelled) showError(error)
       } finally {
@@ -156,12 +188,12 @@ export default function QuillEditor() {
     }
     loadDocument()
     const warnBeforeLeaving = event => {
-      if (!dirtyRef.current) return
+      if (!dirtyRef.current && !replacingRef.current) return
       event.preventDefault()
       event.returnValue = ''
     }
     const saveWhenHidden = () => {
-      if (document.visibilityState === 'hidden') flushSave().catch(showError)
+      if (document.visibilityState === 'hidden' && !replacingRef.current) flushSave().catch(showError)
     }
     window.addEventListener('beforeunload', warnBeforeLeaving)
     document.addEventListener('visibilitychange', saveWhenHidden)
@@ -186,24 +218,73 @@ export default function QuillEditor() {
     scheduleSave()
   }
 
-  async function replaceDocument(prepareDocument) {
+  async function withEditorLocked(action) {
     if (replacingRef.current) return
     replacingRef.current = true
     setBusy(true)
     editorRef.current.disable()
-    try {
+    try { return await action() } finally {
+      replacingRef.current = false
+      if (readyRef.current) editorRef.current.enable()
+      setBusy(false)
+    }
+  }
+
+  async function uploadImages(range, files) {
+    if (!readyRef.current || replacingRef.current) return
+    const session = activeRef.current
+    try { await withEditorLocked(async () => {
+      const images = await Promise.all(files.map(readImage))
+      if (!mountedRef.current || activeRef.current !== session) return
+      const Delta = Quill.import('delta')
+      const update = images.reduce((delta, image) => delta.insert({ image }), new Delta().retain(range.index).delete(range.length))
+      editorRef.current.updateContents(update, 'api')
+      editorRef.current.setSelection(range.index + images.length, 0, 'silent')
+    }) } catch (error) { showError(error) }
+  }
+
+  async function showDocuments() {
+    try { setDocuments(await listDocuments()); setPanel('documents') } catch (error) { showError(error) }
+  }
+
+  async function openDocument(prepareRecord) {
+    await withEditorLocked(async () => {
+      await flushSave()
+      const record = await prepareRecord()
+      setDocuments(await listDocuments())
+      setPanel(null)
+      try { activateDocument(record) } catch (error) { showError(error) }
+      window.scrollTo(0, 0)
+    })
+  }
+
+  async function changeDocumentName(id, name) {
+    await withEditorLocked(async () => {
+      await flushSave()
+      const record = await renameDocument(id, name)
+      if (activeRef.current.id === id) setCurrentDocument({ id, name: record.name })
+      setDocuments(await listDocuments())
+    })
+  }
+
+  async function replaceDocument(prepareDocument) {
+    if (replacingRef.current) return
+    try { await withEditorLocked(async () => {
       const document = await prepareDocument()
       if (!document) return
+      if (!initializedRef.current) {
+        await initializeDocuments(undefined, async () => document)
+        initializedRef.current = true
+        const record = await getDocument(DEFAULT_DOCUMENT_ID)
+        activeRef.current = { id: record.documentId, revision: record.revision }
+        setCurrentDocument({ id: record.documentId, name: record.name })
+      }
       await flushSave()
       const generation = ++generationRef.current
       await queueSave(document, generation)
       displayDocument(document)
       setVersions(null)
-    } catch (error) { showError(error) } finally {
-      replacingRef.current = false
-      if (readyRef.current) editorRef.current.enable()
-      setBusy(false)
-    }
+    }) } catch (error) { showError(error) }
   }
 
   async function importFile(event) {
@@ -213,31 +294,36 @@ export default function QuillEditor() {
     await replaceDocument(async () => {
       if (file.size > 50 * 1024 * 1024) throw new Error('Choose a backup smaller than 50 MB.')
       const document = parseBackup(await file.text())
-      if (!window.confirm('Replace this document with the backup? Your current saved version will remain in Recovery.')) return
+      if (!window.confirm(`Replace “${currentDocument.name}” with the backup? Its current saved version will remain in Recovery.`)) return
       return document
     })
   }
 
   function exportDocument() {
-    try { downloadJSON(createBackup(readEditorDocument()), `epigrams-${new Date().toISOString().slice(0, 10)}.json`) } catch (error) { showError(error) }
+    const name = currentDocument.name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 80)
+    try { downloadJSON(createBackup(readEditorDocument()), `epigrams-${name}-${new Date().toISOString().slice(0, 10)}.json`) } catch (error) { showError(error) }
   }
 
   async function showRecovery() {
-    try { setVersions(await listRecoveryVersions()) } catch (error) { showError(error) }
+    const session = activeRef.current
+    try {
+      const entries = await listRecoveryVersions(session.id)
+      if (activeRef.current === session) setVersions({ documentId: session.id, entries })
+    } catch (error) { showError(error) }
   }
 
   async function exportRecoveryData() {
     try {
-      downloadJSON({ ...await exportStoredData(), legacy: await exportLegacyData() }, 'epigrams-recovery-data.json')
+      downloadJSON(await exportStoredData(activeRef.current.id), 'epigrams-recovery-data.json')
     } catch (error) { showError(error) }
   }
 
   async function printDocument() {
-    try {
+    try { await withEditorLocked(async () => {
       await flushSave()
       await Promise.all(Array.from(editorRef.current.root.querySelectorAll('img'), image => image.decode().catch(() => {})))
       window.print()
-    } catch (error) { showError(error) }
+    }) } catch (error) { showError(error) }
   }
 
   return <div className="document-app" style={{ '--page-width': `${width}mm`, '--page-height': `${height}mm`, '--page-margin': `${MARGINS[layout.margin]}mm` }}>
@@ -248,6 +334,7 @@ export default function QuillEditor() {
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
         <strong className="wordmark">epigrams<span>.</span></strong>
+        <button className="document-switcher" aria-label="Open documents" title={currentDocument.name} aria-haspopup="dialog" disabled={loading || busy || !initializedRef.current} onClick={showDocuments}><Icon name="page" /><span>{currentDocument.name}</span><span aria-hidden="true">⌄</span></button>
         <span className={`save-status ${status === 'Saved' ? 'is-saved' : ''}`} role="status">{status}</span>
         <button className="layout-shortcut" onClick={() => setPanel('settings')} disabled={!ready || busy} aria-label="Page setup" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
@@ -257,8 +344,9 @@ export default function QuillEditor() {
       {error && <div role="alert" className="error-message">{error} <button onClick={exportRecoveryData}>Export recovery data</button></div>}
     </header>
     {panel === 'menu' && <Dialog title="Document" className="document-menu" onClose={() => setPanel(null)}>
-      <p className="dialog-description">Your words, kept on this device.</p>
+      <p className="dialog-description">{currentDocument.name} · Saved on this device.</p>
       <div className="menu-actions">
+        <button aria-label="Documents" disabled={loading || busy || !initializedRef.current} onClick={showDocuments}><Icon name="library" /><span>Documents</span><small>Create, rename or switch documents</small></button>
         <button aria-label="Export backup" disabled={!ready || busy} onClick={() => { setPanel(null); exportDocument() }}><Icon name="download" /><span>Export backup</span><small>Save a portable copy of your document</small></button>
         <button aria-label="Import backup" disabled={busy || loading} onClick={() => { setPanel(null); fileRef.current.click() }}><Icon name="upload" /><span>Import backup</span><small>Open a previously exported document</small></button>
         <button aria-label="Recovery" disabled={busy || loading} onClick={() => { setPanel(null); showRecovery() }}><Icon name="history" /><span>Recovery</span><small>Browse and restore earlier saves</small></button>
@@ -267,6 +355,7 @@ export default function QuillEditor() {
         <button aria-label="Print / PDF" disabled={!ready || busy} onClick={() => { setPanel(null); printDocument() }}><Icon name="print" /><span>Print / PDF</span><small>Print with your document’s layout</small></button>
       </div>
     </Dialog>}
+    {panel === 'documents' && <DocumentLibrary documents={documents} currentId={currentDocument.id} busy={busy} onClose={() => setPanel(null)} onOpen={id => openDocument(() => getDocument(id))} onCreate={name => openDocument(() => createDocument(name))} onRename={changeDocumentName} />}
     {panel === 'settings' && <Dialog title="Page setup" onClose={() => setPanel(null)}>
       <p className="dialog-description">Shape the page around your writing.</p>
       <div className="layout-settings">
@@ -290,15 +379,16 @@ export default function QuillEditor() {
     </Dialog>}
     <input ref={fileRef} type="file" accept="application/json,.json" aria-label="Import backup file" hidden disabled={busy || loading} onChange={importFile} />
     {versions !== null && <Dialog title="Recovery" className="recovery-dialog" onClose={() => setVersions(null)}><section className="recovery-panel" aria-label="Recovery versions">
-      <p>The previous 20 saves and the last nonempty save stay on this device. Export a backup for safekeeping.</p>
+      <p>Earlier saves of <strong>{currentDocument.name}</strong>. The previous 20 saves and the last nonempty save stay on this device.</p>
       <button onClick={exportRecoveryData}>Export recovery data</button>
-      {!versions.length && <p>No recovery versions are available yet.</p>}
-      <ul>{versions.map(version => {
+      {!versions.entries.length && <p>No recovery versions are available yet.</p>}
+      <ul>{versions.entries.map(version => {
         let document
         try { document = validateDocument(version.document) } catch { /* Keep damaged versions available in the raw export. */ }
         return <li key={version.id}>
           <span>{version.label || 'Previous save'} · {new Date(version.savedAt).toLocaleString()} · version {version.revision}</span>
           <button disabled={!document || busy} onClick={() => {
+            if (versions.documentId !== activeRef.current.id) return
             if (window.confirm('Restore this version? The current saved version will remain in Recovery.')) replaceDocument(() => document)
           }}>Restore</button>
           <button disabled={!document} onClick={() => downloadJSON(createBackup(document), `epigrams-version-${version.revision}.json`)}>Export version</button>
