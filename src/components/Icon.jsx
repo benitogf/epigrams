@@ -1,4 +1,7 @@
 const paths = {
+  library: 'M3 6h7l2 2h9v13H3V6Zm4 0V3h10v5',
+  plus: 'M12 5v14M5 12h14',
+  rename: 'm15 4 5 5M4 20l5-1L21 7l-5-5L4 14v6Z',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
   upload: 'M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4',
   history: 'M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7m2-4v5l3 2',

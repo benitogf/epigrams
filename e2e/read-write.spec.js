@@ -8,6 +8,7 @@ test.describe('e2e Tests', () => {
     await page.goto('/')
     
     await expect(page.locator(CONTENT)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator(CONTENT)).toHaveAttribute('contenteditable', 'true')
     
     await page.locator(CONTENT).click()
     await page.locator(CONTENT).pressSequentially(something, { delay: 50 })
@@ -17,6 +18,7 @@ test.describe('e2e Tests', () => {
     await page.reload()
     
     await expect(page.locator(CONTENT)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator(CONTENT)).toHaveAttribute('contenteditable', 'true')
     
     await expect(page.getByRole('status')).toHaveText('Saved')
     
@@ -27,6 +29,7 @@ test.describe('e2e Tests', () => {
   test('paste an image inserts it once', async ({ page }) => {
     await page.goto('/')
     await expect(page.locator(CONTENT)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator(CONTENT)).toHaveAttribute('contenteditable', 'true')
     await page.locator(CONTENT).click()
 
     await page.evaluate(async (selector) => {
@@ -49,6 +52,7 @@ test.describe('e2e Tests', () => {
   test('paste text drops its colors but keeps formatting', async ({ page }) => {
     await page.goto('/')
     await expect(page.locator(CONTENT)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator(CONTENT)).toHaveAttribute('contenteditable', 'true')
     await page.locator(CONTENT).click()
 
     await page.evaluate((selector) => {
@@ -69,6 +73,7 @@ test.describe('e2e Tests', () => {
   test('toolbar has text and background color pickers', async ({ page }) => {
     await page.goto('/')
     await expect(page.locator(CONTENT)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator(CONTENT)).toHaveAttribute('contenteditable', 'true')
     await expect(page.locator('.ql-toolbar span.ql-color')).toBeVisible()
     await expect(page.locator('.ql-toolbar span.ql-background')).toBeVisible()
     await expect(page.locator('.ql-toolbar button.ql-clean')).toBeVisible()

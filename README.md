@@ -10,6 +10,7 @@ A local-first rich text editor with recoverable persistence using IndexedDB.
 
 - **Rich text editing** with Quill editor
 - **Local persistence** - data stored in browser's IndexedDB
+- **Separate documents** - create, rename and switch documents with isolated content, layout and recovery
 - **Portable backups** - export/import JSON with text, formatting, embedded images and page layout
 - **Recovery history** - previous 20 saves plus a separate last nonempty save
 - **Page layout** - centered A4, Letter or Legal paper with orientation and margin controls
@@ -48,12 +49,30 @@ npm run test:e2e
 
 ## Backups and recovery
 
+Open **Documents** from the header's document name or the hamburger menu to create,
+rename or switch documents. Each document has its own writing, paper layout, revision
+checks, last nonempty snapshot and previous 20 saves. Switching saves pending edits
+first; a failed save keeps the original editor open. Imports and image loading finish
+before switching is enabled. Each tab remembers its selected document on refresh.
+
+Existing single-document installations upgrade automatically: the current document
+becomes **default**, with its content, images, layout, revisions and recovery history
+preserved in one IndexedDB schema-upgrade transaction. No manual export/import is
+required. After migration every document uses the same ID-based load/save/recovery
+flow. Renaming changes the name, never the document ID. Damaged content is preserved
+for recovery instead of silently replaced by a blank document.
+The document store gets a new primary-key format and the old shared history store
+is retired in that same atomic upgrade. Older cached app versions cannot write
+singleton-shaped records or prune another document's recovery history. Temporary
+migration stores are removed before the upgrade commits.
+
 Open the hamburger menu beside the wordmark for backups, recovery and printing.
 The page shortcut at the right opens **Page setup**, with a paper preview and
 automatically saved settings. Dialogs support Escape and keyboard focus return.
 
-Use **Export backup** to download the current editor contents, including unsaved
-changes. **Import backup** validates the file before asking to replace the document;
+Use **Export backup** to download the selected document's contents, including unsaved
+changes; its name is included in the filename. **Import backup** validates the file
+before asking to replace the selected document (the document keeps its name);
 the previous saved version remains in **Recovery**. Backups contain embedded images;
 images originally linked from another website retain their URL and need that host.
 Imports accept epigrams version 1 JSON backups up to 50 MB, not arbitrary HTML, Word
@@ -62,13 +81,16 @@ files, or the raw diagnostic recovery export.
 Saves write the current document and recovery history in one transaction. Failed
 loads leave the editor read-only; failed saves remain visibly unsaved and can still
 be exported. A stale tab cannot overwrite a newer save from another tab. Recovery
-can restore or export individual versions; **Export recovery data** also preserves
-unreadable records for diagnosis. Browser storage can still be cleared or lost, so
+can restore or export individual versions; **Export recovery data** preserves only
+the selected document's records, including unreadable records for diagnosis.
+When the initial legacy import fails, that diagnostic export also includes the
+original legacy records. Browser storage can still be cleared or lost, so
 keep downloaded backups outside the browser.
 
-Existing documents are read from the original `c137` database without cleanup or
-deletion, then copied to `epigrams-documents` on successful validation. The original
-database is left intact. New saves use structured document records without a full
+Installations still using the original `c137` database have a one-time validated
+import into **default** in `epigrams-documents`. Initialization is recorded atomically
+with the imported document, so normal loads never fall back to legacy storage.
+The original database is left intact. New saves use structured document records without a full
 content index, avoiding the old index growth. New records and JSON exports are not
 encrypted; the old application's fixed public encryption key was not a privacy
 boundary either. No document content is uploaded by the app.

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-export default function Dialog({ title, children, onClose, className = '' }) {
+export default function Dialog({ title, children, onClose, className = '', dismissible = true }) {
   const ref = useRef(null)
   useEffect(() => {
     const dialog = ref.current
@@ -16,9 +16,9 @@ export default function Dialog({ title, children, onClose, className = '' }) {
     }
   }, [])
   return <dialog ref={ref} className={`app-dialog ${className}`} aria-label={title}
-    onCancel={onClose} onClick={event => { if (event.target === ref.current) onClose() }}>
+    onCancel={event => { event.preventDefault(); if (dismissible) onClose() }} onClick={event => { if (dismissible && event.target === ref.current) onClose() }}>
     <div className="dialog-body">
-      <div className="dialog-heading"><h2>{title}</h2><button className="icon-button" aria-label={`Close ${title.toLowerCase()}`} onClick={onClose}>×</button></div>
+      <div className="dialog-heading"><h2>{title}</h2><button className="icon-button" aria-label={`Close ${title.toLowerCase()}`} disabled={!dismissible} onClick={onClose}>×</button></div>
       {children}
     </div>
   </dialog>

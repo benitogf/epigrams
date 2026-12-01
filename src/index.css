@@ -1,15 +1,39 @@
 :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e0e0e0; background: #101112; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, select { font: inherit; color: inherit; background: #303236; border: 1px solid #565960; border-radius: 5px; padding: 6px 10px; }
+button, select, input { font: inherit; color: inherit; background: #303236; border: 1px solid #565960; border-radius: 5px; padding: 6px 10px; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { background: #41454c; }
 button:disabled, select:disabled { opacity: .5; cursor: default; }
-button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline-offset: 3px; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #8dbaff; outline-offset: 3px; }
 .document-controls { padding: 12px 28px; background: #17191b; border-bottom: 1px solid #ffffff0c; }
 .document-actions { display: flex; align-items: center; gap: 16px; max-width: 1440px; margin: auto; min-height: 36px; }
 .wordmark { font: 600 25px Georgia, serif; letter-spacing: -.7px; }
 .wordmark span { color: #9eae99; }
+.document-switcher { display: flex; align-items: center; gap: 9px; max-width: 260px; min-width: 0; background: transparent; border-color: #ffffff16; border-radius: 8px; font-size: 13px; }
+.document-switcher>span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-switcher svg, .icon-button, .layout-shortcut { flex-shrink: 0; }
+.document-switcher svg { width: 17px; color: #a9b6a3; }
+.save-status { flex-shrink: 0; }
+.library-dialog { width: min(580px, calc(100% - 32px)); }
+.document-list { padding: 0; margin: 0 0 24px; list-style: none; display: grid; gap: 6px; max-height: 40dvh; overflow-y: auto; }
+.document-list>li { display: flex; align-items: center; min-width: 0; border: 1px solid #ffffff0d; border-radius: 10px; }
+.document-list>li:has([aria-current]) { background: #9eae9910; border-color: #9eae9940; }
+.document-entry { flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 14px; padding: 15px; background: transparent; border: 0; border-radius: 9px; }
+.document-entry svg { color: #acbba5; flex-shrink: 0; }
+.document-entry>span { min-width: 0; display: grid; gap: 5px; }
+.document-entry strong { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.document-entry small { color: #9ca2aa; font-size: 12px; }
+.rename-button { margin-right: 8px; background: transparent; border: 0; padding: 9px; color: #9ca2aa; }
+.rename-button svg { width: 18px; height: 18px; display: block; }
+.new-document-form { border-top: 1px solid #ffffff12; padding-top: 22px; display: grid; gap: 14px; }
+.new-document-form label, .document-name-form label { display: grid; gap: 8px; font-size: 12px; color: #aeb3ba; }
+.new-document-form input, .document-name-form input { width: 100%; min-width: 0; padding: 11px 12px; border-color: #ffffff20; border-radius: 8px; font-size: 14px; }
+.new-document-form>button { display: flex; justify-self: end; align-items: center; gap: 7px; }
+.new-document-form svg { width: 17px; height: 17px; }
+.document-name-form { width: 100%; padding: 16px; display: grid; gap: 12px; }
+.document-name-form>div { display: flex; justify-content: end; gap: 10px; }
+.library-error { color: #f2b3aa; font-size: 13px; line-height: 1.5; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; border-radius: 8px; color: #bec1c6; font-size: 26px; }
 .save-status { margin-left: auto; color: #9a9fa6; font-size: 12px; }
 .save-status.is-saved::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #91a88a; margin-right: 7px; vertical-align: middle; }
@@ -84,7 +108,10 @@ button:focus-visible, select:focus-visible { outline: 2px solid #8dbaff; outline
   .editor-host .ql-toolbar { margin: 12px auto 20px; padding: 8px 4px; }
   .document-controls { padding: 10px 14px; }
   .document-actions { gap: 10px; }
-  .wordmark { font-size: 22px; }
+  .wordmark { display: none; }
+  .document-switcher { flex: 1; padding: 6px; gap: 5px; }
+  .document-switcher svg { display: none; }
+  .document-actions .save-status { max-width: 75px; }
   .layout-orientation { display: none; }
   .dialog-body { padding: 22px; }
   .layout-settings { grid-template-columns: 110px 1fr; gap: 18px; }
