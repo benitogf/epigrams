@@ -126,14 +126,14 @@ it.each([true, false])('fences old cached clients from recreating current or pru
       })
     })()).rejects.toThrow()
     expect({ documents: await db.documents.toArray(), revisions: await db.revisions.toArray(), nonempty: await db.lastNonempty.toArray() }).toEqual(before)
-    expect(db.tables.map(table => table.name).sort()).toEqual(['documents', 'lastNonempty', 'revisions', 'settings'])
-    expect(db.documents.schema.primKey.keyPath).toBe('documentId')
+    expect(db.tables.map(table => table.name).sort()).toEqual(['documents', 'lastNonempty', 'legacyArchive', 'revisions', 'settings'])
+    expect(db.documents.schema.primKey.keyPath).toBe('recordId')
   } finally { stale.close() }
 })
 
 it('rolls back old-store retirement if a later upgrade step fails', async () => {
   await seedVersionOne()
-  db.version(6).stores({}).upgrade(() => { throw new Error('Late migration failure') })
+  db.version(10).stores({}).upgrade(() => { throw new Error('Late migration failure') })
   await expect(db.open()).rejects.toThrow('Late migration failure')
   const original = new Dexie(db.name)
   try {

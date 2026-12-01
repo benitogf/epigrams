@@ -1,4 +1,5 @@
 const paths = {
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v12H5V10Zm7 5v3',
   library: 'M3 6h7l2 2h9v13H3V6Zm4 0V3h10v5',
   plus: 'M12 5v14M5 12h14',
   rename: 'm15 4 5 5M4 20l5-1L21 7l-5-5L4 14v6Z',
